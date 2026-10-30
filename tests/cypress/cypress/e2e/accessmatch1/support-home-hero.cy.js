@@ -3,7 +3,8 @@
     Ask form attributes, empty-submit behavior, that submitting sends the typed
     question to the configured URL as q, and that each suggested-prompt chip
     links to that same URL with its own text as q. The target URL is
-    configurable, so it is always read from the form's action attribute.
+    configurable, so it is always read from the form's action attribute. Also
+    checks that the "Open a help ticket" link points to /help-ticket.
 */
 describe("Support homepage hero", () => {
   // Matches the action URL plus any query string, without relying on globs.
@@ -62,6 +63,12 @@ describe("Support homepage hero", () => {
           expect(url.searchParams.get("q")).to.eq(question);
         });
       });
+  });
+
+  it("Should link Open a help ticket to /help-ticket", () => {
+    cy.get(".homepage-hero__help")
+      .contains("a", "Open a help ticket")
+      .should("have.attr", "href", "/help-ticket");
   });
 
   it("Should link each suggested prompt to the configured URL with its text as q", () => {

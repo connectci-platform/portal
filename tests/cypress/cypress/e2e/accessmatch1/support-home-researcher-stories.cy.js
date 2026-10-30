@@ -1,7 +1,9 @@
 /*
     Checks the "Researcher stories" band on the ACCESS Support homepage
     (/support-home): the heading, the story cards and the Read all stories
-    link. Card count comes from the homepage_stories view display.
+    link. Card count comes from the homepage_stories view display. Also checks
+    that the "Read researcher stories" link in the page body anchors to the
+    band (#stories) and scrolls it into view when clicked.
 */
 describe("Support homepage researcher stories", () => {
   it("Should show story cards with a Read all stories link", () => {
@@ -30,6 +32,21 @@ describe("Support homepage researcher stories", () => {
         "href",
         "/tools/researcher-stories",
       );
+    });
+  });
+
+  it("Should scroll to the stories band from the Read researcher stories link", () => {
+    cy.visit("/support-home");
+
+    cy.get("section#stories.homepage-stories").should("exist");
+    cy.contains("a", "Read researcher stories")
+      .should("have.attr", "href", "#stories")
+      .click();
+
+    cy.location("hash").should("eq", "#stories");
+    // Retries while smooth scrolling settles.
+    cy.get("#stories").should(($el) => {
+      expect($el[0].getBoundingClientRect().top).to.be.within(-5, 150);
     });
   });
 });

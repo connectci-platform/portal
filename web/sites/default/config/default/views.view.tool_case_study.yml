@@ -23,7 +23,7 @@ dependencies:
     - field.storage.user.field_hide_community_profile
     - field.storage.user.field_region
     - field.storage.user.user_picture
-    - image.style.landscape
+    - image.style.homepage_story
     - image.style.thumbnail
     - node.type.tools_case_study
   module:
@@ -1849,7 +1849,7 @@ display:
           type: image
           settings:
             image_link: ''
-            image_style: landscape
+            image_style: homepage_story
             image_loading:
               attribute: lazy
             svg_attributes:
