@@ -2,7 +2,6 @@
 
 namespace Drupal\ood_software\Plugin\views\filter;
 
-use Drupal\content_moderation\Plugin\views\filter\ModerationStateFilter;
 use Drupal\Core\Database\Query\ConditionInterface;
 use Drupal\Core\Database\Query\SelectInterface;
 use Drupal\Core\Entity\EntityFieldManagerInterface;
@@ -11,17 +10,21 @@ use Drupal\views\Attribute\ViewsFilter;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 
 /**
- * Core's moderation state filter, plus an optional "Needs attention" option.
+ * The pending-aware moderation state filter, plus a "Needs attention" option.
  *
  * Offered as its own views data entry, node_field_data.ood_moderation_state
  * (see ood_software_views_data_alter()), so only views that pick it use it;
  * core's moderation_state filter is untouched. It behaves exactly like core's
  * unless its needs_attention option is on and the value includes
  * "needs_attention" (D8-2931). Manage Repos does, as its default queue.
+ * Selected states also match a pending revision, as in the parent
+ * PendingAwareModerationState (D8-2882).
  *
  * A repo needs attention when, reading the default revision's state as core's
  * filter does: it is ready_for_review; or a member app is ready_for_review (a
- * live repo resubmitted whole stays published); or it is published or
+ * live repo resubmitted whole stays published); or the repo or a member app
+ * is published with a pending ready_for_review revision (D8-2882); or it is
+ * published or
  * needs_adjustment and its newest review (created DESC, nid DESC) is
  * undecided by ReleaseWatcher::isDecided()'s rule. Draft and archived repos
  * are left out of the review branch: nothing would ever decide an admin run.
@@ -33,7 +36,7 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
  * @ingroup views_filter_handlers
  */
 #[ViewsFilter('ood_software_moderation_state')]
-class ModerationStateNeedsAttention extends ModerationStateFilter {
+class ModerationStateNeedsAttention extends PendingAwareModerationState {
 
   /**
    * The value key of the Needs attention option.
@@ -193,6 +196,9 @@ class ModerationStateNeedsAttention extends ModerationStateFilter {
 
     $any = $connection->condition('OR')
       ->condition('ood_na_repo_state.moderation_state', 'ready_for_review');
+    // A live repo sent for review keeps its published default revision; the
+    // review waits on a forward revision (D8-2882).
+    $any->exists($this->pendingStateExists($connection, 'ood_na_repo', self::WORKFLOW, 'ready_for_review'));
 
     // A member app awaiting review.
     if (isset($fields['field_appverse_repo'])) {
@@ -204,6 +210,15 @@ class ModerationStateNeedsAttention extends ModerationStateFilter {
         ->condition('ood_na_app_repo.deleted', 0)
         ->condition('ood_na_app_state.moderation_state', 'ready_for_review');
       $any->exists($apps);
+
+      // A live member app with a review pending on a forward revision.
+      $pendingApps = $connection->select('node__field_appverse_repo', 'ood_na_papp_repo');
+      $pendingApps->addExpression('1');
+      $pendingApps->innerJoin('node_field_data', 'ood_na_papp', 'ood_na_papp.nid = ood_na_papp_repo.entity_id AND ood_na_papp.vid = ood_na_papp_repo.revision_id');
+      $pendingApps->where('ood_na_papp_repo.field_appverse_repo_target_id = ood_na_repo.nid')
+        ->condition('ood_na_papp_repo.deleted', 0)
+        ->exists($this->pendingStateExists($connection, 'ood_na_papp', self::WORKFLOW, 'ready_for_review'));
+      $any->exists($pendingApps);
     }
 
     // A live or sent-back repo whose newest review is undecided.
