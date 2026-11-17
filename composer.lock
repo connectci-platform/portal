@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "465158ecd8a9baef262e015661fbfdca",
+    "content-hash": "333d2ac947c2d32d43f5944b2a52906e",
     "packages": [
         {
             "name": "access/drupal_seamless_cilogon",
@@ -19612,13 +19612,12 @@
         },
         {
             "name": "connectci/amp_dev",
-            "version": "dev-main",
+            "version": "dev-d8-3090",
             "source": {
                 "type": "git",
                 "url": "https://github.com/connectci-platform/amp_dev.git",
-                "reference": "4dedb09682e60fe1480dafc35d4670f3a21a934b"
+                "reference": "fd541777dddad52f937362e7478317c66d3cb1b1"
             },
-            "default-branch": true,
             "type": "drupal-custom-module",
             "license": [
                 "GPL-2.0-or-later"
@@ -19628,7 +19627,7 @@
             "keywords": [
                 "Drupal"
             ],
-            "time": "2026-11-19T18:15:56+00:00"
+            "time": "2026-11-19T22:35:26+00:00"
         },
         {
             "name": "dealerdirect/phpcodesniffer-composer-installer",
