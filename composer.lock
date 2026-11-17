@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "4c47e6e4912bc44cd1e24c9cd8cac160",
+    "content-hash": "465158ecd8a9baef262e015661fbfdca",
     "packages": [
         {
             "name": "access/drupal_seamless_cilogon",
@@ -586,11 +586,11 @@
         },
         {
             "name": "connectci/operations_cider",
-            "version": "dev-main",
+            "version": "dev-d8-3090",
             "source": {
                 "type": "git",
                 "url": "https://github.com/connectci-platform/operations_cider.git",
-                "reference": "83f8a7222ec87017932917491acf57c92f1ac7ca"
+                "reference": "54b0b1035a684f2aadfd1096469707eca31e1bd2"
             },
             "require": {
                 "drupal/feeds": "^3.0@beta",
@@ -599,7 +599,6 @@
             "replace": {
                 "access/operations_cider": "self.version"
             },
-            "default-branch": true,
             "type": "drupal-custom-module",
             "license": [
                 "Apache License, Version 2.0"
@@ -619,7 +618,7 @@
                 "issues": "https://github.com/connectci-platform/operations_cider/issues",
                 "source": "https://github.com/connectci-platform/operations_cider"
             },
-            "time": "2026-11-19T18:15:39+00:00"
+            "time": "2026-11-19T22:33:30+00:00"
         },
         {
             "name": "connectci/webform_submission_search_api",
