@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "505f9d40ab2cdc9d4771ba9215cd6b51",
+    "content-hash": "6432a13fc156ecb0e3ea31c45174d7a2",
     "packages": [
         {
             "name": "access/drupal_seamless_cilogon",
@@ -3042,26 +3042,26 @@
         },
         {
             "name": "drupal/ctools",
-            "version": "4.1.2",
+            "version": "4.1.1",
             "source": {
                 "type": "git",
                 "url": "https://git.drupalcode.org/project/ctools.git",
-                "reference": "4.1.2"
+                "reference": "4.1.1"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://ftp.drupal.org/files/projects/ctools-4.1.2.zip",
-                "reference": "4.1.2",
-                "shasum": "d83e1f79258305ce72ad1e206c1395d0923b78eb"
+                "url": "https://ftp.drupal.org/files/projects/ctools-4.1.1.zip",
+                "reference": "4.1.1",
+                "shasum": "a04db6a0b6a22ddcfb9fe8f16955d55297b5da1c"
             },
             "require": {
-                "drupal/core": "^10.3 || ^11 || ^12"
+                "drupal/core": "^9.5 || ^10 || ^11"
             },
             "type": "drupal-module",
             "extra": {
                 "drupal": {
-                    "version": "4.1.2",
-                    "datestamp": "1795482101",
+                    "version": "4.1.1",
+                    "datestamp": "1784926417",
                     "security-coverage": {
                         "status": "covered",
                         "message": "Covered by Drupal's security advisory policy"
@@ -3128,28 +3128,23 @@
             ],
             "description": "Provides a number of utility and helper APIs for Drupal developers and site builders.",
             "homepage": "https://www.drupal.org/project/ctools",
-            "keywords": [
-                "Actively maintained",
-                "Administration tools"
-            ],
             "support": {
                 "source": "https://git.drupalcode.org/project/ctools",
                 "issues": "https://www.drupal.org/project/issues/ctools"
-            },
-            "published-time": "2026-11-24T01:01:20+00:00"
+            }
         },
         {
             "name": "drupal/ctools_views",
-            "version": "4.1.2",
+            "version": "4.1.1",
             "require": {
-                "drupal/core": "^10.3 || ^11 || ^12",
+                "drupal/core": "^9.5 || ^10 || ^11",
                 "drupal/ctools": "^4"
             },
             "type": "metapackage",
             "extra": {
                 "drupal": {
-                    "version": "4.1.2",
-                    "datestamp": "1795482101",
+                    "version": "4.1.1",
+                    "datestamp": "1784926417",
                     "security-coverage": {
                         "status": "covered",
                         "message": "Covered by Drupal's security advisory policy"
@@ -3215,7 +3210,7 @@
             "support": {
                 "source": "https://git.drupalcode.org/project/ctools"
             },
-            "published-time": "2026-11-24T01:01:20+00:00"
+            "published-time": "2026-07-24T20:53:16+00:00"
         },
         {
             "name": "drupal/datalayer",
@@ -3509,7 +3504,8 @@
             "homepage": "https://www.drupal.org/project/domain",
             "support": {
                 "source": "https://git.drupalcode.org/project/domain"
-            }
+            },
+            "published-time": "2026-05-08T09:11:34+00:00"
         },
         {
             "name": "drupal/domain_alias",
@@ -3559,7 +3555,8 @@
             "homepage": "https://www.drupal.org/project/domain",
             "support": {
                 "source": "https://git.drupalcode.org/project/domain"
-            }
+            },
+            "published-time": "2026-05-08T09:11:34+00:00"
         },
         {
             "name": "drupal/domain_config",
@@ -3609,7 +3606,8 @@
             "homepage": "https://www.drupal.org/project/domain",
             "support": {
                 "source": "https://git.drupalcode.org/project/domain"
-            }
+            },
+            "published-time": "2026-05-08T09:11:34+00:00"
         },
         {
             "name": "drupal/domain_entity",
@@ -3853,7 +3851,8 @@
             "homepage": "https://www.drupal.org/project/domain",
             "support": {
                 "source": "https://git.drupalcode.org/project/domain"
-            }
+            },
+            "published-time": "2026-05-08T09:11:34+00:00"
         },
         {
             "name": "drupal/domain_theme_switch",
@@ -4597,26 +4596,26 @@
         },
         {
             "name": "drupal/field_permissions",
-            "version": "1.7.0",
+            "version": "1.6.0",
             "source": {
                 "type": "git",
                 "url": "https://git.drupalcode.org/project/field_permissions.git",
-                "reference": "8.x-1.7"
+                "reference": "8.x-1.6"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://ftp.drupal.org/files/projects/field_permissions-8.x-1.7.zip",
-                "reference": "8.x-1.7",
-                "shasum": "62dfcaa3741c769b672809e241b1e854538375b8"
+                "url": "https://ftp.drupal.org/files/projects/field_permissions-8.x-1.6.zip",
+                "reference": "8.x-1.6",
+                "shasum": "7ae3733593b4ffaee5430a528d2ee8a4256abfe5"
             },
             "require": {
-                "drupal/core": "^10.3 || ^11 || ^12"
+                "drupal/core": "^9.5 || ^10 || ^11"
             },
             "type": "drupal-module",
             "extra": {
                 "drupal": {
-                    "version": "8.x-1.7",
-                    "datestamp": "1796265751",
+                    "version": "8.x-1.6",
+                    "datestamp": "1793215525",
                     "security-coverage": {
                         "status": "covered",
                         "message": "Covered by Drupal's security advisory policy"
@@ -4654,15 +4653,10 @@
             ],
             "description": "The Field Permissions module allows site administrators to set field-level permissions to edit, view and create fields on any entity.",
             "homepage": "https://www.drupal.org/project/field_permissions",
-            "keywords": [
-                "Access control",
-                "Minimally maintained"
-            ],
             "support": {
                 "source": "https://git.drupalcode.org/project/field_permissions",
                 "issues": "https://www.drupal.org/project/issues/field_permissions"
-            },
-            "published-time": "2026-12-03T02:42:11+00:00"
+            }
         },
         {
             "name": "drupal/fieldblock",
@@ -4780,17 +4774,17 @@
         },
         {
             "name": "drupal/filter_perms",
-            "version": "2.0.4",
+            "version": "2.0.3",
             "source": {
                 "type": "git",
                 "url": "https://git.drupalcode.org/project/filter_perms.git",
-                "reference": "2.0.4"
+                "reference": "2.0.3"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://ftp.drupal.org/files/projects/filter_perms-2.0.4.zip",
-                "reference": "2.0.4",
-                "shasum": "93b40bb3fae3d2b46859f12fdcd75e9f811aa5a1"
+                "url": "https://ftp.drupal.org/files/projects/filter_perms-2.0.3.zip",
+                "reference": "2.0.3",
+                "shasum": "c7ba5a1a2aef20698ea8ef0e7e26bbbd3f236793"
             },
             "require": {
                 "drupal/core": "^10.3 || ^11 || ^12"
@@ -4801,8 +4795,8 @@
             "type": "drupal-module",
             "extra": {
                 "drupal": {
-                    "version": "2.0.4",
-                    "datestamp": "1795131387",
+                    "version": "2.0.3",
+                    "datestamp": "1785212600",
                     "security-coverage": {
                         "status": "covered",
                         "message": "Covered by Drupal's security advisory policy"
@@ -4845,15 +4839,10 @@
             ],
             "description": "Provides role and module filters to simplify the user permissions page.",
             "homepage": "https://www.drupal.org/project/filter_perms",
-            "keywords": [
-                "Access control",
-                "Actively maintained"
-            ],
             "support": {
                 "source": "http://cgit.drupalcode.org/filter_perms",
                 "issues": "https://www.drupal.org/project/issues/filter_perms?categories=All"
-            },
-            "published-time": "2026-11-19T23:35:05+00:00"
+            }
         },
         {
             "name": "drupal/flag",
@@ -5114,16 +5103,16 @@
         },
         {
             "name": "drupal/image_captcha",
-            "version": "2.0.12",
+            "version": "2.0.10",
             "require": {
                 "drupal/captcha": "*",
-                "drupal/core": "^10.3 || ^11 || ^12"
+                "drupal/core": "^9.5 || ^10 || ^11"
             },
             "type": "metapackage",
             "extra": {
                 "drupal": {
-                    "version": "2.0.12",
-                    "datestamp": "1793669216",
+                    "version": "2.0.10",
+                    "datestamp": "1772046216",
                     "security-coverage": {
                         "status": "covered",
                         "message": "Covered by Drupal's security advisory policy"
@@ -5174,14 +5163,10 @@
             ],
             "description": "Provides an image based CAPTCHA.",
             "homepage": "https://www.drupal.org/project/captcha",
-            "keywords": [
-                "Access control",
-                "Minimally maintained"
-            ],
             "support": {
                 "source": "https://git.drupalcode.org/project/captcha"
             },
-            "published-time": "2026-11-03T01:26:35+00:00"
+            "published-time": "2026-02-09T14:32:06+00:00"
         },
         {
             "name": "drupal/imce",
@@ -5238,21 +5223,22 @@
         },
         {
             "name": "drupal/inline_entity_form",
-            "version": "3.1.0",
+            "version": "3.0.0",
             "source": {
                 "type": "git",
                 "url": "https://git.drupalcode.org/project/inline_entity_form.git",
-                "reference": "3.1.0"
+                "reference": "3.0.0"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://ftp.drupal.org/files/projects/inline_entity_form-3.1.0.zip",
-                "reference": "3.1.0",
-                "shasum": "d6524762d106fce841d7c4913d22c06c2828acf9"
+                "url": "https://ftp.drupal.org/files/projects/inline_entity_form-3.0.0.zip",
+                "reference": "3.0.0",
+                "shasum": "43417cf232df36d6a621151dffa569b77dfd9725"
             },
             "require": {
-                "drupal/core": "^10.3 || ^11 || ^12",
-                "drupal/rat": "^1.0.0@stable"
+                "drupal/core": "^8.8 || ^9 || ^10 || ^11",
+                "drupal/rat": "^1.0.0@stable",
+                "php": ">=7.1"
             },
             "require-dev": {
                 "drupal/entity_reference_revisions": "^1.0"
@@ -5260,8 +5246,8 @@
             "type": "drupal-module",
             "extra": {
                 "drupal": {
-                    "version": "3.1.0",
-                    "datestamp": "1794999100",
+                    "version": "3.0.0",
+                    "datestamp": "1780695753",
                     "security-coverage": {
                         "status": "covered",
                         "message": "Covered by Drupal's security advisory policy"
@@ -5324,13 +5310,9 @@
             ],
             "description": "Provides a widget for inline management (creation, modification, removal) of referenced entities.",
             "homepage": "https://www.drupal.org/project/inline_entity_form",
-            "keywords": [
-                "Actively maintained"
-            ],
             "support": {
                 "source": "https://git.drupalcode.org/project/inline_entity_form"
-            },
-            "published-time": "2026-11-18T10:51:20+00:00"
+            }
         },
         {
             "name": "drupal/jquery_ui",
@@ -6037,26 +6019,26 @@
         },
         {
             "name": "drupal/layout_builder_styles",
-            "version": "2.3.1",
+            "version": "2.1.0",
             "source": {
                 "type": "git",
                 "url": "https://git.drupalcode.org/project/layout_builder_styles.git",
-                "reference": "2.3.1"
+                "reference": "2.1.0"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://ftp.drupal.org/files/projects/layout_builder_styles-2.3.1.zip",
-                "reference": "2.3.1",
-                "shasum": "36aa449ee74a6318e67a036990978da589bf75ff"
+                "url": "https://ftp.drupal.org/files/projects/layout_builder_styles-2.1.0.zip",
+                "reference": "2.1.0",
+                "shasum": "9b121f90db07cd3645607d68a868921e48db9b2d"
             },
             "require": {
-                "drupal/core": "^8.7.7 || ^9 || ^10 || ^11 || ^12"
+                "drupal/core": "^8.7.7 || ^9 || ^10 || ^11"
             },
             "type": "drupal-module",
             "extra": {
                 "drupal": {
-                    "version": "2.3.1",
-                    "datestamp": "1796143461",
+                    "version": "2.1.0",
+                    "datestamp": "1727124682",
                     "security-coverage": {
                         "status": "covered",
                         "message": "Covered by Drupal's security advisory policy"
@@ -6077,7 +6059,7 @@
                     "homepage": "https://www.drupal.org/user/748208"
                 },
                 {
-                    "name": "jeff cardwell",
+                    "name": "Jeff Cardwell",
                     "homepage": "https://www.drupal.org/user/2913129"
                 },
                 {
@@ -6095,14 +6077,9 @@
             ],
             "description": "Apply styles to blocks in Layout Builder.",
             "homepage": "https://www.drupal.org/project/layout_builder_styles",
-            "keywords": [
-                "Actively maintained",
-                "Content display"
-            ],
             "support": {
                 "source": "https://git.drupalcode.org/project/layout_builder_styles"
-            },
-            "published-time": "2026-12-01T16:43:59+00:00"
+            }
         },
         {
             "name": "drupal/login_disable",
@@ -6284,7 +6261,8 @@
             "homepage": "https://www.drupal.org/project/symfony_mailer",
             "support": {
                 "source": "https://git.drupalcode.org/project/symfony_mailer"
-            }
+            },
+            "published-time": "2025-06-27T08:30:23+00:00"
         },
         {
             "name": "drupal/mailsystem",
@@ -8505,7 +8483,8 @@
             "homepage": "https://www.drupal.org/project/schemata",
             "support": {
                 "source": "https://git.drupalcode.org/project/schemata"
-            }
+            },
+            "published-time": "2024-09-12T18:04:26+00:00"
         },
         {
             "name": "drupal/search_api",
@@ -13183,7 +13162,8 @@
             "version": "4.1.0",
             "dist": {
                 "type": "tar",
-                "url": "https://registry.npmjs.org/select2/-/select2-4.1.0.tgz"
+                "url": "https://registry.npmjs.org/select2/-/select2-4.1.0.tgz",
+                "shasum": "8b037e02a3c025beda07fed7f9ecc7d298036e1a"
             },
             "type": "npm-asset",
             "license": [
