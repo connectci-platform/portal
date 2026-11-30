@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "e4e36c5567cccb87144710a5d774dfa5",
+    "content-hash": "6432a13fc156ecb0e3ea31c45174d7a2",
     "packages": [
         {
             "name": "access/drupal_seamless_cilogon",
@@ -474,17 +474,18 @@
         },
         {
             "name": "connectci/access",
-            "version": "dev-d8-3150",
+            "version": "3.0.x-dev",
             "source": {
                 "type": "git",
                 "url": "https://github.com/connectci-platform/access.git",
-                "reference": "c63daacc659a8899bf2d1fc6596fb6a7e970dfd3"
+                "reference": "0c386bf0aa61a2ec1370eb8e03f31f9f29d9749b"
             },
             "require": {
                 "firebase/php-jwt": "^6.0 || ^7.0",
                 "gioni06/gpt3-tokenizer": "^1.2",
                 "openai-php/client": "^0.10"
             },
+            "default-branch": true,
             "type": "drupal-custom-module",
             "license": [
                 "GPL-2.0+"
@@ -500,7 +501,7 @@
                 "issues": "https://github.com/connectci-platform/access/issues",
                 "source": "https://github.com/connectci-platform/access"
             },
-            "time": "2026-11-25T19:37:08+00:00"
+            "time": "2026-11-30T16:27:16+00:00"
         },
         {
             "name": "connectci/asp-theme",
