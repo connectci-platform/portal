@@ -7,6 +7,9 @@ permissions:
   contents: read
 jobs:
   build:
+    # One shared copy in R2 (db/latest.sql.gz, files/latest.tar.gz): a run from
+    # another branch would overwrite it, with that branch's config for the DB.
+    if: github.ref == 'refs/heads/main'
     name: Grab files backup and clean it out a bit
     runs-on: ubuntu-latest
     steps:
