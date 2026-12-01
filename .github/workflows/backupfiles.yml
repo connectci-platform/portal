@@ -1,8 +1,10 @@
-name: (A) Files to artifact
+name: (A) Files to R2
 on:
   workflow_dispatch:
   schedule:
     - cron:  '16 00 * * *'
+permissions:
+  contents: read
 jobs:
   build:
     name: Grab files backup and clean it out a bit
@@ -18,9 +20,20 @@ jobs:
           site_name: ${{ secrets.TERMINUS_SITE_NAME }}
           env: live
 
-      - name: 'Upload Backup Artifact'
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: amp-file-backup
-          path: files.tar.gz
-          retention-days: 5
+      - name: Upload backup to R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          # Newer AWS CLI versions send checksums R2 can reject; only send when required.
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          : "${AWS_ACCESS_KEY_ID:?R2_ACCESS_KEY_ID secret is not set}"
+          : "${AWS_SECRET_ACCESS_KEY:?R2_SECRET_ACCESS_KEY secret is not set}"
+          : "${R2_ENDPOINT:?R2_ENDPOINT secret is not set}"
+          : "${R2_BUCKET:?R2_BUCKET secret is not set}"
+          aws s3 cp files.tar.gz "s3://${R2_BUCKET}/files/latest.tar.gz" \
+            --endpoint-url "$R2_ENDPOINT" --no-progress
