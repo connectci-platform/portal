@@ -478,7 +478,7 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/connectci-platform/access.git",
-                "reference": "706dbb33494f63b308756441401cfea36d7f1372"
+                "reference": "9c06c9f2ec2b0db6379796b01fe3fdab3b12a74f"
             },
             "require": {
                 "firebase/php-jwt": "^6.0 || ^7.0",
