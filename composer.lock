@@ -508,7 +508,7 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/connectci-platform/aspTheme.git",
-                "reference": "bc35a8a724be8096b9e596a04555c8bc013bbbcc"
+                "reference": "97269f0b45e3994dda44cc5ba4d9e9477bcf9030"
             },
             "type": "drupal-theme",
             "license": [
@@ -525,7 +525,7 @@
                 "issues": "https://github.com/connectci-platform/aspTheme/issues",
                 "source": "https://github.com/connectci-platform/aspTheme"
             },
-            "time": "2026-12-01T17:39:48+00:00"
+            "time": "2026-12-03T19:13:07+00:00"
         },
         {
             "name": "connectci/campus-champions-theme",
