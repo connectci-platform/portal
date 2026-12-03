@@ -333,6 +333,45 @@ class AppverseFlagEndpointTest extends KernelTestBase {
   }
 
   /**
+   * Flagging an unpublished app owned by someone else is refused.
+   *
+   * The 403 comes from the route's _entity_access: node.view requirement, as
+   * the user has the flag permission and a valid token.
+   */
+  public function testFlagUnpublishedAppForbidden(): void {
+    // Owned by another user so "view own unpublished content" cannot apply.
+    // Replaces the setUp() app, since flaggingCount() counts on $this->app.
+    $this->app = Node::create(['type' => 'appverse_app', 'title' => 'Other', 'status' => 0, 'uid' => $this->userB->id()]);
+    $this->app->save();
+    $this->setCurrentUser($this->userA);
+    $this->assertFalse($this->app->access('view', $this->userA));
+    $this->assertSame(403, $this->send('POST', $this->app, $this->token())->getStatusCode());
+    $this->assertSame(0, $this->flaggingCount($this->userA));
+  }
+
+  /**
+   * Unflagging an app that has since been unpublished is refused.
+   *
+   * The existing flagging is left in place.
+   */
+  public function testUnflagUnpublishedAppForbidden(): void {
+    // Owned by another user so "view own unpublished content" cannot apply.
+    // Replaces the setUp() app, since flaggingCount() counts on $this->app.
+    $this->app = Node::create(['type' => 'appverse_app', 'title' => 'Other', 'status' => 1, 'uid' => $this->userB->id()]);
+    $this->app->save();
+    $this->setCurrentUser($this->userA);
+    $this->assertSame(200, $this->send('POST', $this->app, $this->token())->getStatusCode());
+    $this->assertSame(1, $this->flaggingCount($this->userA));
+
+    $this->app->setUnpublished()->save();
+    // Within one process the access handler caches the earlier "allowed".
+    $this->container->get('entity_type.manager')->getAccessControlHandler('node')->resetCache();
+    $this->assertFalse($this->app->access('view', $this->userA));
+    $this->assertSame(403, $this->send('DELETE', $this->app, $this->token())->getStatusCode());
+    $this->assertSame(1, $this->flaggingCount($this->userA));
+  }
+
+  /**
    * Builds the controller around a mocked flag service and lock.
    *
    * @param \Drupal\flag\FlagServiceInterface $flag_service

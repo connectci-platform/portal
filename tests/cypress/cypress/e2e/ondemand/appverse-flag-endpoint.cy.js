@@ -15,11 +15,15 @@
  * appverse_app fetched in before(). Every test that changes flag state ends
  * with the test user unflagged (see after()).
  *
- * Login helper and test user match the other ondemand appverse specs.
+ * Login helper and test user match the other ondemand appverse specs. The
+ * plain authenticated user (not an admin) is used so the role's flag grants
+ * are actually exercised.
  */
 
-const ADMIN_EMAIL = 'administrator@amptesting.com';
-const ADMIN_PASS = 'b8QW]X9h7#5n';
+// Non-admin user so the tests exercise the authenticated role's "flag appverse_apps"
+// / "unflag appverse_apps" grants (an admin has is_admin and would bypass them).
+const AUTH_EMAIL = 'authenticated@amptesting.com';
+const AUTH_PASS = '6%l7iF}6(4tI';
 
 const JSONAPI_HEADERS = { Accept: 'application/vnd.api+json' };
 
@@ -109,7 +113,7 @@ describe('Appverse flag endpoint (/appverse/api/flag/{nid})', () => {
 
   describe('Authenticated user', () => {
     beforeEach(() => {
-      cy.loginUser(ADMIN_EMAIL, ADMIN_PASS);
+      cy.loginUser(AUTH_EMAIL, AUTH_PASS);
     });
 
     it('JSON:API write to /jsonapi/flagging/appverse_apps returns 404 (resource disabled)', () => {
@@ -197,7 +201,7 @@ describe('Appverse flag endpoint (/appverse/api/flag/{nid})', () => {
       if (!app) {
         return;
       }
-      cy.loginUser(ADMIN_EMAIL, ADMIN_PASS);
+      cy.loginUser(AUTH_EMAIL, AUTH_PASS);
       getCsrfToken().then((token) => {
         cy.request({
           method: 'DELETE',
@@ -215,7 +219,7 @@ describe('Appverse flag endpoint (/appverse/api/flag/{nid})', () => {
   // The live React bundle is loaded from jsDelivr and still writes through
   // JSON:API, so this UI flow cannot pass until the rebuilt bundle is deployed.
   it.skip('UI: "We use this App" flags, persists across reload, and unflags', () => {
-    cy.loginUser(ADMIN_EMAIL, ADMIN_PASS);
+    cy.loginUser(AUTH_EMAIL, AUTH_PASS);
 
     // Start unflagged so the first click is a flag.
     getCsrfToken().then((token) => {
