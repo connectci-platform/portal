@@ -508,7 +508,7 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/connectci-platform/aspTheme.git",
-                "reference": "f48a949ffa2b3fac37a8143dfd4453bec7d7fc99"
+                "reference": "bc35a8a724be8096b9e596a04555c8bc013bbbcc"
             },
             "type": "drupal-theme",
             "license": [
