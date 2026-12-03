@@ -292,15 +292,15 @@ then
   terminusApi
   mkdir backups
   file_url=$(terminus backup:get $site_name.$env --element=files)
-  wget -O files.tar.gz $file_url
-  tar -xzvf files.tar.gz
+  wget -q -O files.tar.gz $file_url
+  tar -xzf files.tar.gz
   rm -fR files_live/php/twig/*
   rm -fR files_live/private/20*
   rm -fR files_live/private/.keys
   rm -fR files_live/private/styles/*
   rm -fR files_live/private/webform/*
   mv files_live files
-  tar -czvf files.tar.gz files
+  tar -czf files.tar.gz files
   rm -fR files
 fi
 
