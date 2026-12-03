@@ -783,7 +783,7 @@ class ManageReposFiltersTest extends KernelTestBase {
   public function testAllLinkReplacesShowAllStates(): void {
     $group = $this->exposedForm()['moderation_group'];
     $all = $group['moderation_state_links']['all'];
-    $this->assertArrayNotHasKey('clear', $group['moderation_state_links']);
+    $this->assertArrayHasKey('clear', $group['moderation_state_links']);
     $this->assertContains('appverse-hub-select-all', $all['#attributes']['class']);
     $this->assertSame('moderation_state', $all['#attributes']['data-select-all']);
     $this->assertSame('All', (string) $all['#title']);
@@ -807,8 +807,100 @@ class ManageReposFiltersTest extends KernelTestBase {
     }
     $this->assertStringNotContainsString('data-select-all="assigned"', $html);
     $this->assertStringContainsString('title="Selecting every report status', $html);
-    // Clearing the moderation box would bring the default queue back.
-    $this->assertStringNotContainsString('data-select-clear="moderation_state"', $html);
+    // An emptied moderation box now applies as All (D8-2930), so it has Clear.
+    $this->assertStringContainsString('data-select-clear="moderation_state"', $html);
+    // Clear is script-only, so it is hidden beside the All link's href.
+    $this->assertMatchesRegularExpression('#<span class="appverse-hub-select-clear-part" hidden>.*?data-select-clear="moderation_state"#s', $html);
+  }
+
+  /**
+   * An emptied moderation box, submitted, returns every state (D8-2930).
+   */
+  public function testClearedModerationWithMarkerReturnsEveryState(): void {
+    $expected = [];
+    foreach (['draft', 'published', 'archived', 'needs_adjustment', 'ready_for_review'] as $state) {
+      $expected[] = (int) $this->makeRepo(ucfirst($state), $state)->id();
+    }
+    sort($expected);
+    foreach ([['ms' => '1'], ['ms' => '1', 'moderation_state' => []]] as $input) {
+      $nids = $this->runPageAdmin($input);
+      sort($nids);
+      $this->assertSame($expected, $nids);
+    }
+  }
+
+  /**
+   * Without the marker there is no submitted form, so the default applies.
+   */
+  public function testNoMarkerKeepsNeedsAttentionDefault(): void {
+    $ready = $this->makeRepo('Ready', 'ready_for_review');
+    $this->makeRepo('Draft', 'draft');
+    $this->assertSame([(int) $ready->id()], $this->runPageAdmin());
+    // Another filter's input alone is not a cleared box either.
+    $this->assertSame([(int) $ready->id()], $this->runPageAdmin(['title' => 'a']));
+  }
+
+  /**
+   * A marker with a chosen state keeps that state.
+   */
+  public function testMarkerWithStateKeepsState(): void {
+    $this->makeRepo('Ready', 'ready_for_review');
+    $draft = $this->makeRepo('Draft', 'draft');
+    $input = ['ms' => '1', 'moderation_state' => ['appverse_editorial-draft']];
+    $this->assertSame([(int) $draft->id()], $this->runPageAdmin($input));
+  }
+
+  /**
+   * The cleared, submitted form shows every state chip and carries the marker.
+   */
+  public function testClearedModerationRendersEveryChip(): void {
+    $view = Views::getView('my_appverse');
+    $view->setDisplay('page_admin');
+    $view->setExposedInput(['ms' => '1']);
+    $view->build();
+    $element = $view->exposed_widgets['moderation_group']['moderation_state'];
+    $states = [];
+    array_walk_recursive($element['#options'], static function ($label, $key) use (&$states): void {
+      if (str_starts_with((string) $key, 'appverse_editorial-')) {
+        $states[] = (string) $key;
+      }
+    });
+    $this->assertNotEmpty($states);
+    $html = (string) \Drupal::service('renderer')->renderInIsolation($view->exposed_widgets);
+    $this->assertSame(count($states), preg_match_all('#<option value="appverse_editorial-[^"]*"[^>]* selected="selected"#', $html));
+    $this->assertMatchesRegularExpression('#<input[^>]*name="ms"[^>]*value="1"|<input[^>]*value="1"[^>]*name="ms"#', $html);
+  }
+
+  /**
+   * The single selects have no blank option beside All (D8-2930).
+   */
+  public function testSingleSelectsHaveNoBlankOption(): void {
+    $view = Views::getView('my_appverse');
+    $view->setDisplay('page_admin');
+    $view->build();
+    // Organization and Validation status need field config this test does not
+    // import, so their widgets are absent here; they take the same code path
+    // as the two that are present.
+    $names = array_values(array_filter(
+      ['assigned', 'organization', 'software', 'validation_status'],
+      static fn (string $name) => isset($view->exposed_widgets[$name]),
+    ));
+    $this->assertContains('assigned', $names);
+    $this->assertContains('software', $names);
+    foreach ($names as $name) {
+      $this->assertSame('All', $view->exposed_widgets[$name]['#empty_value'] ?? NULL, $name);
+      // Select2 blanks the All option's label, so its placeholder must carry
+      // All's id, or the box would show a blank for All and list a blank row.
+      $select2 = $view->exposed_widgets[$name]['#select2'];
+      $this->assertSame(['id' => 'All', 'text' => '- Any -'], $select2['placeholder'], $name);
+      $this->assertTrue($select2['allowClear'], $name);
+    }
+    $html = (string) \Drupal::service('renderer')->renderInIsolation($view->exposed_widgets);
+    foreach ($names as $name) {
+      $this->assertSame(1, preg_match('#<select[^>]*name="' . $name . '"[^>]*>.*?</select>#s', $html, $m), $name);
+      $this->assertStringNotContainsString('<option value="">', $m[0], "$name has no blank option");
+      $this->assertStringContainsString('<option value="All"', $m[0], "$name keeps All");
+    }
   }
 
   /**

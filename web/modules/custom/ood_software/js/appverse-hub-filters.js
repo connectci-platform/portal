@@ -6,7 +6,8 @@
  * data-select-clear. Select2 redraws its chips on a change event, so the
  * script fires one after changing the options. The moderation All link
  * keeps an href to ?moderation_state=All, so it still works without this
- * script; the other links stay hidden until it runs.
+ * script; the other links, and every Clear link, stay hidden until it runs.
+ * An emptied moderation box applies as All, not as the default (D8-2930).
  *
  * It also adds the phone-width toggle that folds the filters away. The
  * stylesheet shows the toggle, and honors the fold, only on narrow screens.

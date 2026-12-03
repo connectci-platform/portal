@@ -32,6 +32,7 @@ use Drupal\ood_software\Service\ReviewPageData;
 use League\CommonMark\Environment\Environment;
 use League\CommonMark\Extension\HeadingPermalink\HeadingPermalinkExtension;
 use League\CommonMark\Extension\ExternalLink\ExternalLinkExtension;
+use Drupal\views\ViewExecutable;
 
 /**
  * The domain Appverse belongs to: the Open OnDemand Community Hub.
@@ -41,6 +42,11 @@ use League\CommonMark\Extension\ExternalLink\ExternalLinkExtension;
  * Appverse mail is sent as whatever domain happens to be active (D8-2891).
  */
 const OOD_SOFTWARE_HUB_DOMAIN = 'openondemand_cyberinfrastructure_org';
+
+/**
+ * The hidden marker a submitted Manage Repos filter form carries (D8-2930).
+ */
+const OOD_SOFTWARE_HUB_SUBMITTED_MARKER = '1';
 
 /**
  * Implements hook_theme().
@@ -526,11 +532,15 @@ function _ood_software_repo_has_review(NodeInterface $repo): bool {
  * Implements hook_form_FORM_ID_alter() for views_exposed_form.
  *
  * Manage Repos' moderation filter is a multi-select with a default, so there
- * is no "- Any -" to pick, and clearing every state probably brings the
- * default queue back. An "All" link selects every state (D8-2931); "All" is
- * also the value the hub's emails already use (D8-2927), so the link keeps an
- * href to it that works without JavaScript. Each other multi-select gets
- * All and Clear links under its box.
+ * is no "- Any -" to pick. An "All" link selects every state (D8-2931); "All"
+ * is also the value the hub's emails already use (D8-2927), so the link keeps
+ * an href to it that works without JavaScript. Each other multi-select gets
+ * All and Clear links under its box, and so does this one: an emptied box
+ * submits nothing, which Views reads as a first visit and answers with the
+ * Needs attention default, so a hidden "ms" marker tells a submitted form
+ * apart and ood_software_views_pre_build() reads an emptied box as "All"
+ * (D8-2930). The single selects would otherwise get a blank option beside
+ * "- Any -", so their empty value is "All" (D8-2930).
  *
  * @param array<string, mixed> $form
  */
@@ -541,6 +551,16 @@ function ood_software_form_views_exposed_form_alter(array &$form, FormStateInter
     return;
   }
   $form['#attached']['library'][] = 'ood_software/hub_filters';
+
+  // Exposed forms submit by GET, so this rides along in the URL. Without it
+  // a reviewer who clears every chip submits no moderation_state at all, the
+  // request looks like a first visit and the default comes back. A #value
+  // (not a #default_value) keeps the marker from being posted as anything
+  // else.
+  $form['ms'] = [
+    '#type' => 'hidden',
+    '#value' => OOD_SOFTWARE_HUB_SUBMITTED_MARKER,
+  ];
 
   // The "All" input means every state, so the box shows every state's chip.
   // Needs attention overlaps those states, so it stays out.
@@ -569,9 +589,10 @@ function ood_software_form_views_exposed_form_alter(array &$form, FormStateInter
     '#type' => 'container',
     '#attributes' => ['class' => ['appverse-hub-moderation']],
     'moderation_state' => $form['moderation_state'],
-    // All only, no Clear: an emptied box applies as no input, which brings
-    // the Needs attention default queue back.
-    'moderation_state_links' => _ood_software_select_links('moderation_state', FALSE, $view->getUrl()->setOption('query', $query), t('Select every state. Needs attention is not added, since it overlaps them.'), ['needs_attention']),
+    // An emptied box submits the "ms" marker with no states, which
+    // ood_software_views_pre_build() reads as "All" rather than as a first
+    // visit, so Clear is safe here (D8-2930).
+    'moderation_state_links' => _ood_software_select_links('moderation_state', TRUE, $view->getUrl()->setOption('query', $query), t('Select every state. Needs attention is not added, since it overlaps them.'), ['needs_attention']),
   ];
   // The filter and its links share one wrapper, so they sit under the box in
   // the same grid cell. An element #description is not used: the site
@@ -595,6 +616,22 @@ function ood_software_form_views_exposed_form_alter(array &$form, FormStateInter
   ];
   foreach ($candidates as $filterId) {
     $name = $filters[$filterId]['expose']['identifier'] ?? NULL;
+    if ($name && isset($form[$name]) && empty($form[$name]['#multiple'])) {
+      // Select2 prepends a blank option whenever its empty value ('' by
+      // default) is not among the options, which sat beside "- Any -". These
+      // filters' own "no filter" value is "All", so make that the empty
+      // value (D8-2930). Select2 then blanks the All option's label, and
+      // BEF's string placeholder means id '', so the placeholder is given
+      // All's id: the box shows "- Any -" for All, the dropdown drops the
+      // All row, and the clear button (off in BEF) goes back to All.
+      $form[$name]['#empty_value'] = 'All';
+      $placeholder = $form[$name]['#select2']['placeholder'] ?? '';
+      $form[$name]['#select2']['placeholder'] = [
+        'id' => 'All',
+        'text' => is_string($placeholder) && $placeholder !== '' ? $placeholder : (string) t('- Any -'),
+      ];
+      $form[$name]['#select2']['allowClear'] = TRUE;
+    }
     if (!$name || empty($form[$name]['#multiple'])) {
       continue;
     }
@@ -619,7 +656,8 @@ function ood_software_form_views_exposed_form_alter(array &$form, FormStateInter
  *   Whether to add a Clear link after All.
  * @param \Drupal\Core\Url|null $url
  *   The All link's no-JavaScript fallback; without one the links are hidden
- *   until the script runs.
+ *   until the script runs. Clear never has a fallback, so with one only the
+ *   All link shows until the script runs.
  * @param string|\Drupal\Core\StringTranslation\TranslatableMarkup|null $title
  *   An optional tooltip for the All link.
  * @param string[] $skip
@@ -663,6 +701,13 @@ function _ood_software_select_links(string $name, bool $clear, ?Url $url, $title
       ],
       '#prefix' => '<span class="appverse-hub-select-sep" aria-hidden="true"> · </span>',
     ];
+    if ($url) {
+      // The wrapper is visible for the All link's href, but Clear is a
+      // script-only link, so hide it and its separator together until the
+      // script unhides the [hidden] parts of the wrapper.
+      $links['clear']['#prefix'] = '<span class="appverse-hub-select-clear-part" hidden><span class="appverse-hub-select-sep" aria-hidden="true"> · </span>';
+      $links['clear']['#suffix'] = '</span>';
+    }
   }
   return $links;
 }
@@ -3123,6 +3168,30 @@ function _ood_software_build_hub_app(\Drupal\node\NodeInterface $app, bool $pare
       ? _ood_software_hub_confirm_link('appverse/app/' . $app->id() . '/unpublish/confirm', $app->isPublished() ? t('Unpublish app…') : t('Publish app…'), $app->isPublished() ? 'bi-slash-circle' : 'bi-check-circle')
       : NULL,
   ];
+}
+
+/**
+ * Implements hook_views_pre_build().
+ *
+ * An emptied multi-select posts nothing, so a Manage Repos form submitted with
+ * every state chip cleared looks like a first visit and Views re-applies the
+ * Needs attention default. The form's hidden "ms" marker (see
+ * ood_software_form_views_exposed_form_alter()) says it was submitted, so
+ * with no states chosen the input becomes "All", which the existing handling
+ * turns into every state. This hook runs at the top of ViewExecutable::build(),
+ * before the filters and the exposed form read the input. A first visit and
+ * Reset carry no marker, so they keep the default.
+ */
+function ood_software_views_pre_build(ViewExecutable $view): void {
+  if ($view->id() !== 'my_appverse' || $view->current_display !== 'page_admin') {
+    return;
+  }
+  $input = $view->getExposedInput();
+  if (($input['ms'] ?? NULL) !== OOD_SOFTWARE_HUB_SUBMITTED_MARKER || !empty($input['moderation_state'])) {
+    return;
+  }
+  $input['moderation_state'] = 'All';
+  $view->setExposedInput($input);
 }
 
 /**
