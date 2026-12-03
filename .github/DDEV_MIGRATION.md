@@ -70,7 +70,7 @@ We've created DDEV-based GitHub Actions workflows to replace the Lando-based one
     if [ -n "$DATABASE" ]; then
       wget -O site.sql.gz "$DATABASE"
     else
-      ddev exec vendor/bin/robo gh:pulldb
+      ddev exec vendor/bin/robo cf:pulldb
     fi
 - name: Import database
   run: ddev exec vendor/bin/robo did
@@ -79,7 +79,7 @@ We've created DDEV-based GitHub Actions workflows to replace the Lando-based one
 ## Configuration Updates
 
 ### DDEV Config (`.ddev/config.yaml`)
-- Added `webimage_extra_packages: [gh]` for GitHub CLI
+- Added `webimage_extra_packages: [gh, awscli]` for the GitHub CLI and for downloading backups from Cloudflare R2
 - Added `nodejs_version: "20"` for Cypress
 - Configured for Drupal 10 with MySQL 5.7 and PHP 8.2
 
@@ -132,7 +132,7 @@ The workflows will automatically run on:
 
 ### Manual Trigger
 ```bash
-gh workflow run cypress-ddev-simple.yml \
+gh workflow run cypress.yml \
   --ref main \
   -f sites="accessmatch1,ccmnet" \
   -f database="https://example.com/custom-db.sql.gz"
@@ -144,10 +144,10 @@ gh workflow run cypress-ddev-simple.yml \
 
 1. **GitHub CLI Authentication**
    - Ensure `GH_TOKEN_REPO` secret has `read:org` scope
-   - Verify token permissions for artifact download
 
 2. **Database Import Failures**
-   - Check artifact availability
+   - Check that the `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT` and `R2_BUCKET` repo secrets are set (and the Dependabot secrets, for Dependabot PRs)
+   - Check that the latest "(A) Database to R2" run on main succeeded (the bucket keeps objects for 7 days)
    - Verify custom database URL accessibility
    - Ensure sufficient disk space
 
