@@ -686,6 +686,7 @@ class RepoNotificationServiceTest extends KernelTestBase {
     $this->assertStringContainsString('Your Repo is published', $oodMails[0]['subject']);
     $body = $this->mailBody($oodMails[0]);
     $this->assertStringContainsString('published to the Test Site catalog', $body);
+    // No alias on this repo, so the share route is not usable: hash fallback.
     $this->assertStringContainsString('/appverse#/repo/', $body);
   }
 
@@ -700,10 +701,15 @@ class RepoNotificationServiceTest extends KernelTestBase {
     $contributor = $this->createContributor('owner@example.com');
     $node = $this->createRepo((int) $contributor->id(), 'published');
 
+    \Drupal\path_alias\Entity\PathAlias::create(['path' => '/node/' . $node->id(), 'alias' => '/repo/test-repo'])->save();
+    \Drupal::state()->set('router.path_roots', ['node']);
+    \Drupal::service('path_alias.prefix_list')->clear();
+    \Drupal::service('path_alias.manager')->cacheClear();
+
     $message = $this->buildOodSoftwareMail('published', ['node' => $node]);
 
     $body = $this->mailBody($message);
-    $this->assertMatchesRegularExpression('~href="[^"]*/appverse#/repo/[^"]*"~', $body, 'The href attribute must point at the catalog repo path.');
+    $this->assertMatchesRegularExpression('~href="[^"]*/appverse/repo/test-repo"~', $body, 'The href attribute must point at the shareable repo route.');
   }
 
   /**
