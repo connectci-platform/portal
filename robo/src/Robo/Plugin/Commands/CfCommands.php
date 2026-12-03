@@ -296,7 +296,7 @@ class CfCommands extends Tasks {
       if (file_exists($dest)) {
         unlink($dest);
       }
-      throw new TaskException($this, "Download of $key from R2 failed. Check the R2_* values in .ddev/.env.");
+      throw new TaskException($this, "Download of $key from R2 failed. Either the R2_* values in .ddev/.env are wrong, or the object does not exist yet (check that the \"(A) Database to R2\" / \"(A) Files to R2\" workflow has succeeded on main).");
     }
   }
 

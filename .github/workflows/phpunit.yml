@@ -5,10 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       database:
-        description: 'Recent database dump to use (leave blank to use artifact)'
-      database_branch:
-        description: 'Branch to download database artifact from (default: main)'
-        default: 'main'
+        description: 'Recent database dump to use (leave blank to use the R2 backup)'
 
 permissions:
   contents: read
@@ -79,7 +76,10 @@ jobs:
           shard_index: ${{ matrix.shard_index }}
           shard_total: ${{ matrix.shard_index != '' && '5' || '' }}
           database: ${{ github.event.inputs.database }}
-          database_branch: ${{ github.event.inputs.database_branch }}
+          r2_access_key_id: ${{ secrets.R2_ACCESS_KEY_ID }}
+          r2_secret_access_key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          r2_endpoint: ${{ secrets.R2_ENDPOINT }}
+          r2_bucket: ${{ secrets.R2_BUCKET }}
           github_token: ${{ secrets.GH_TOKEN_REPO }}
           amp_uid: ${{ secrets.AMP_UID }}
 

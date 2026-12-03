@@ -15,6 +15,18 @@ inputs:
   amp_uid:
     description: 'AMP UID for user authentication'
     required: true
+  r2_access_key_id:
+    description: 'Cloudflare R2 access key ID for the backups bucket'
+    required: false
+  r2_secret_access_key:
+    description: 'Cloudflare R2 secret access key for the backups bucket'
+    required: false
+  r2_endpoint:
+    description: 'Cloudflare R2 S3 endpoint URL for the backups bucket'
+    required: false
+  r2_bucket:
+    description: 'Cloudflare R2 bucket name for the backups bucket'
+    required: false
 
 runs:
   using: 'composite'
@@ -35,6 +47,29 @@ runs:
     - name: Validate composer files
       shell: bash
       run: composer validate --no-check-all
+
+    - name: Write R2 credentials to .ddev/.env
+      shell: bash
+      # DDEV loads .ddev/.env into the web container at start. On fork PRs
+      # secrets are empty, so cf:pulldb fails with its "Missing R2 variables"
+      # message.
+      env:
+        R2_ACCESS_KEY_ID: ${{ inputs.r2_access_key_id }}
+        R2_SECRET_ACCESS_KEY: ${{ inputs.r2_secret_access_key }}
+        R2_ENDPOINT: ${{ inputs.r2_endpoint }}
+        R2_BUCKET: ${{ inputs.r2_bucket }}
+      run: |
+        set -euo pipefail
+        umask 077
+        touch .ddev/.env
+        # Replace any existing R2_ lines; never echo values.
+        { grep -v '^R2_' .ddev/.env || true; } > .ddev/.env.tmp
+        for v in R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_ENDPOINT R2_BUCKET; do
+          printf '%s=%s\n' "$v" "${!v}" >> .ddev/.env.tmp
+        done
+        mv .ddev/.env.tmp .ddev/.env
+        chmod 600 .ddev/.env
+        echo "R2 variables written to .ddev/.env (values not shown)."
 
     - name: Configure and start DDEV
       shell: bash
@@ -64,22 +99,25 @@ runs:
     - name: Download database
       shell: bash
       env:
-        GITHUB_TOKEN: ${{ inputs.github_token }}
         DATABASE: ${{ inputs.database }}
       run: |
+        set -euo pipefail
         mkdir -p backups
         if [ -n "$DATABASE" ]; then
           echo "Downloading custom database: $DATABASE"
           wget -O backups/site.sql.gz "$DATABASE"
         else
-          echo "Using existing backup file (should already exist from previous step)"
-          if [ -f "backups/site.sql.gz" ]; then
-            echo "✅ Found existing backup file: backups/site.sql.gz"
-          else
-            echo "❌ No backup file found - this action requires a database file"
+          echo "Downloading db/latest.sql.gz from Cloudflare R2"
+          if ! vendor/bin/robo cf:pulldb; then
+            echo '::error::Could not download db/latest.sql.gz from Cloudflare R2. Check that the R2_* secrets are passed to this workflow and that "(A) Database to R2" (backupdb.yml) has succeeded on main.'
             exit 1
           fi
         fi
+        if [ ! -f "backups/site.sql.gz" ]; then
+          echo "::error::No backup file found at backups/site.sql.gz - this action requires a database file"
+          exit 1
+        fi
+        echo "Found backup file: backups/site.sql.gz"
 
     - name: Import database and deploy
       shell: bash
