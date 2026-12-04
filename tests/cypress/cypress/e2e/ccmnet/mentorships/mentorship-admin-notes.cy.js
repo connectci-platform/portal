@@ -62,19 +62,16 @@ describe("Admin Notes on Mentorships", () => {
     // Verify the admin note is not visible on the mentorship page
     cy.get('body').should('not.contain', 'This is an admin-only note that should not be visible to the mentorship creator');
     
-    // Also check if there's an edit link for the creator and verify they don't see admin fields
-    cy.get('body').should('exist'); // Ensure page is loaded
-    cy.get('body').then($body => {
-      if ($body.find('.top-bar .top-bar__actions a.toolbar-button--primary:contains("Edit")').length > 0) {
-        cy.clickTopBarEdit();
-        
-        // Verify admin notes field is not visible to the creator
-        cy.get('#edit-field-admin-notes-0-value').should('not.exist');
-        
-        // Verify the note content is not visible in any form fields
-        cy.get('body').should('not.contain', 'This is an admin-only note');
-      }
-    });
+    // Open the edit form and verify the creator doesn't see admin fields.
+    // The creator can edit their own mentorship. They don't have the
+    // Navigation top bar, so this clicks the theme's Edit tab.
+    cy.clickTopBarEdit();
+
+    // Verify admin notes field is not visible to the creator
+    cy.get('#edit-field-admin-notes-0-value').should('not.exist');
+
+    // Verify the note content is not visible in any form fields
+    cy.get('body').should('not.contain', 'This is an admin-only note');
   });
 
 
