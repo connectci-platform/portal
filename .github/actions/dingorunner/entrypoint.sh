@@ -290,9 +290,8 @@ if [ "$runner" = bkup-files ];
 then
   storeKey
   terminusApi
-  mkdir backups
   file_url=$(terminus backup:get $site_name.$env --element=files)
-  wget -q -O files.tar.gz $file_url
+  wget -q -O files.tar.gz "$file_url"
   tar -xzf files.tar.gz
   rm -fR files_live/php/twig/*
   rm -fR files_live/private/20*

@@ -2,6 +2,7 @@
 
 namespace Mih\Robo\Plugin\Commands;
 
+use Mih\Robo\Traits\DdevEnvTrait;
 use Robo\Exception\TaskException;
 use Robo\Tasks;
 use Drupal\Component\Utility\Crypt;
@@ -11,15 +12,7 @@ use Drupal\Component\Utility\Crypt;
  */
 class GeneralCommands extends Tasks {
 
-  /**
-   * Whether this command is running inside the DDEV web container.
-   *
-   * @return bool
-   *   TRUE when inside the container.
-   */
-  private function inContainer(): bool {
-    return getenv('IS_DDEV_PROJECT') === 'true' || (bool) getenv('DDEV_PROJECT');
-  }
+  use DdevEnvTrait;
 
   /**
    * Command prefix: empty in the container, "ddev " on the host.
@@ -53,33 +46,6 @@ class GeneralCommands extends Tasks {
   }
 
   /**
-   * Parse a simple KEY=VALUE env file.
-   *
-   * @param string $path
-   *   The file path.
-   *
-   * @return array
-   *   Values keyed by variable name.
-   */
-  private function readEnvFile(string $path): array {
-    $values = [];
-    if (!is_readable($path)) {
-      return $values;
-    }
-    foreach (file($path, FILE_IGNORE_NEW_LINES) ?: [] as $line) {
-      if (!preg_match('/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/', $line, $m)) {
-        continue;
-      }
-      $value = trim($m[2]);
-      if (preg_match('/^(["\'])(.*)\1$/', $value, $q)) {
-        $value = $q[2];
-      }
-      $values[$m[1]] = $value;
-    }
-    return $values;
-  }
-
-  /**
    * Reload site with prod db.
    *
    * @command did
@@ -94,7 +60,7 @@ class GeneralCommands extends Tasks {
     $prefix = $this->prefix();
 
     if (!is_readable('backups/site.sql.gz')) {
-      throw new TaskException($this, "backups/site.sql.gz not found. Run robo gh:pulldb first.");
+      throw new TaskException($this, "backups/site.sql.gz not found. Run robo cf:pulldb first.");
     }
 
     if ($this->inContainer()) {
@@ -232,6 +198,18 @@ class GeneralCommands extends Tasks {
     }
     chmod($env_path, 0600);
 
+    // Remind the developer about the R2 credentials; never print values.
+    $env_now = $this->readEnvFile($env_path);
+    $missing = [];
+    foreach ($this->r2VarNames() as $name) {
+      if (!isset($env_now[$name]) || $env_now[$name] === '') {
+        $missing[] = $name;
+      }
+    }
+    if ($missing) {
+      $this->say("❗️ Missing in .ddev/.env: " . implode(', ', $missing) . ". Add your read-only R2 credentials there (ask the team lead), or the backup download below will fail.");
+    }
+
     $this->say("❗️ Environment vars setup, now starting DDEV. ❗️");
     if (!$this->_exec("ddev start")->wasSuccessful()) {
       // Often mutagen takes a while and this needs to be restarted.
@@ -248,12 +226,12 @@ class GeneralCommands extends Tasks {
     // Download database if needed.
     if (!is_readable('backups/site.sql.gz')) {
       $this->run("mkdir -p backups", "Could not create backups directory.");
-      $this->run("ddev exec vendor/bin/robo gh:pulldb", "Database download failed.");
+      $this->run("vendor/bin/robo cf:pulldb", "Database download failed.");
     }
 
     if (empty($opts['skip-files'])) {
       $this->say("Downloading files from backup...");
-      $this->run("ddev exec vendor/bin/robo gh:pullfiles", "Files download failed.");
+      $this->run("vendor/bin/robo cf:pullfiles", "Files download failed.");
     }
 
     // Import database and deploy, from the host.
