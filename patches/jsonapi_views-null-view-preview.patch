@@ -1,0 +1,25 @@
+diff --git a/src/Resource/ViewsResource.php b/src/Resource/ViewsResource.php
+--- a/src/Resource/ViewsResource.php
++++ b/src/Resource/ViewsResource.php
+@@ -220,7 +220,20 @@
+     // query, pager, ...) and applied to $view_preview['#cache'] by
+     // DisplayPluginBase::render(). Building on the approach from
+     // yahyaalhamad's patch (#3202583, comment 11, Nov 2024).
+-    $view_cacheability = CacheableMetadata::createFromRenderArray($view_preview);
++    //
++    // ViewExecutable::preview() returns NULL rather than a render array when
++    // the build fails, e.g. a contextual argument that fails validation with
++    // the "not found" action. Treat that as an empty result, and take the
++    // cacheability from the display and the view's config instead, so the
++    // empty response still varies by what the view varies by (such as the
++    // current user) and is invalidated when the view changes.
++    if (is_array($view_preview)) {
++      $view_cacheability = CacheableMetadata::createFromRenderArray($view_preview);
++    }
++    else {
++      $view_cacheability = CacheableMetadata::createFromObject($view->getDisplay()->getCacheMetadata());
++      $view_cacheability->addCacheTags(['config:views.view.' . $view->id()]);
++    }
+ 
+     // Merge in any additional cacheability bubbled up during render.
+     if (!$context->isEmpty()) {
