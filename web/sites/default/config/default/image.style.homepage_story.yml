@@ -1,0 +1,15 @@
+uuid: 0d978631-1a58-417d-96fd-fede8723806e
+langcode: en
+status: true
+dependencies: {  }
+name: homepage_story
+label: 'Homepage story (800×400)'
+effects:
+  38830d35-0bd4-4553-bddc-7ace37035490:
+    uuid: 38830d35-0bd4-4553-bddc-7ace37035490
+    id: image_scale_and_crop
+    weight: 1
+    data:
+      width: 800
+      height: 400
+      anchor: center-center
