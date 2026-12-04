@@ -509,7 +509,7 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/connectci-platform/aspTheme.git",
-                "reference": "98c5787815e39f300ada7a67145940da049ce564"
+                "reference": "ea6e8bb9393f75955cf59117c629cc1efa806273"
             },
             "default-branch": true,
             "type": "drupal-theme",
@@ -527,7 +527,7 @@
                 "issues": "https://github.com/connectci-platform/aspTheme/issues",
                 "source": "https://github.com/connectci-platform/aspTheme"
             },
-            "time": "2026-11-19T20:21:32+00:00"
+            "time": "2026-12-04T18:13:40+00:00"
         },
         {
             "name": "connectci/campus-champions-theme",
@@ -535,7 +535,7 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/connectci-platform/campus-champions-theme.git",
-                "reference": "06ca4f4194a8650a0f3cb2e5e402556d94d09f28"
+                "reference": "2a4ce8cb4d936c30bc803bc114e685550af5e96d"
             },
             "default-branch": true,
             "type": "drupal-theme",
@@ -553,7 +553,7 @@
                 "issues": "https://github.com/connectci-platform/campus-champions-theme/issues",
                 "source": "https://github.com/connectci-platform/campus-champions-theme"
             },
-            "time": "2026-11-05T16:50:28+00:00"
+            "time": "2026-12-04T18:13:49+00:00"
         },
         {
             "name": "connectci/operations_cider",
