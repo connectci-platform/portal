@@ -5114,16 +5114,16 @@
         },
         {
             "name": "drupal/image_captcha",
-            "version": "2.0.10",
+            "version": "2.0.12",
             "require": {
                 "drupal/captcha": "*",
-                "drupal/core": "^9.5 || ^10 || ^11"
+                "drupal/core": "^10.3 || ^11 || ^12"
             },
             "type": "metapackage",
             "extra": {
                 "drupal": {
-                    "version": "2.0.10",
-                    "datestamp": "1772046216",
+                    "version": "2.0.12",
+                    "datestamp": "1793669216",
                     "security-coverage": {
                         "status": "covered",
                         "message": "Covered by Drupal's security advisory policy"
@@ -5174,9 +5174,14 @@
             ],
             "description": "Provides an image based CAPTCHA.",
             "homepage": "https://www.drupal.org/project/captcha",
+            "keywords": [
+                "Access control",
+                "Minimally maintained"
+            ],
             "support": {
                 "source": "https://git.drupalcode.org/project/captcha"
-            }
+            },
+            "published-time": "2026-11-03T01:26:35+00:00"
         },
         {
             "name": "drupal/imce",
