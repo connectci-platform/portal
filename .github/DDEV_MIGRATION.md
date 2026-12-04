@@ -68,13 +68,17 @@ We've created DDEV-based GitHub Actions workflows to replace the Lando-based one
 - name: Download database
   run: |
     if [ -n "$DATABASE" ]; then
-      wget -O site.sql.gz "$DATABASE"
+      wget -O backups/site.sql.gz "$DATABASE"
+    elif [ -s backups/site.sql.gz ]; then
+      echo "Using existing backups/site.sql.gz"
     else
-      ddev exec vendor/bin/robo cf:pulldb
+      vendor/bin/robo cf:pulldb
     fi
 - name: Import database
   run: ddev exec vendor/bin/robo did
 ```
+
+The existing-file branch is what lets backupdb.yml import its fresh live dump instead of replacing it with the previous day's R2 copy.
 
 ## Configuration Updates
 

@@ -1,6 +1,11 @@
 name: (A) Database to R2
 on:
   workflow_dispatch:
+    inputs:
+      allow_branch:
+        description: 'Allow a run from a branch other than main. It overwrites the shared R2 copy with that branch''s output.'
+        type: boolean
+        default: false
   schedule:
     - cron:  '30 14 * * *'
 permissions:
@@ -8,8 +13,10 @@ permissions:
 jobs:
   build:
     # One shared copy in R2 (db/latest.sql.gz, files/latest.tar.gz): a run from
-    # another branch would overwrite it, with that branch's config for the DB.
-    if: github.ref == 'refs/heads/main'
+    # another branch overwrites it (with that branch's config for the DB), so
+    # other branches must opt in via the allow_branch input on a manual run.
+    # Scheduled runs only fire on main anyway.
+    if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.allow_branch)
     name: Grab backup and fix backup
     runs-on: ubuntu-latest
     steps:
@@ -33,6 +40,15 @@ jobs:
           SSH_PRIVATE_KEY: ${{ secrets.PANTHEON_DEPLOY_KEY}}
           site_name: ${{ secrets.TERMINUS_SITE_NAME }}
           env: live
+
+      - name: Verify live dump
+        run: |
+          set -euo pipefail
+          if [ ! -s backups/site.sql.gz ]; then
+            echo "::error::The bkup runner did not produce backups/site.sql.gz; refusing to continue (ddev-base would otherwise fall back to the R2 copy)."
+            exit 1
+          fi
+          gzip -t backups/site.sql.gz
 
       - id: DDEV
         uses: ./.github/actions/ddev-base

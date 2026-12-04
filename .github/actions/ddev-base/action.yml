@@ -103,9 +103,15 @@ runs:
       run: |
         set -euo pipefail
         mkdir -p backups
+        # An existing backups/site.sql.gz wins over the R2 pull: backupdb.yml
+        # supplies the fresh live dump there, and pulling would replace it with
+        # yesterday's R2 copy. Fresh checkouts (Cypress/PHPUnit) have no
+        # backups/ (gitignored), so they fall through to the R2 pull.
         if [ -n "$DATABASE" ]; then
           echo "Downloading custom database: $DATABASE"
           wget -O backups/site.sql.gz "$DATABASE"
+        elif [ -s backups/site.sql.gz ]; then
+          echo "Using existing backups/site.sql.gz (e.g. the live dump from backupdb.yml); not pulling from Cloudflare R2"
         else
           echo "Downloading db/latest.sql.gz from Cloudflare R2"
           if ! vendor/bin/robo cf:pulldb; then
