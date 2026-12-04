@@ -1585,6 +1585,7 @@ display:
                     filter_rewrite_values: ''
                   collapsible: false
                   is_secondary: false
+                  no_reset: false
               webform_submission_value_1:
                 plugin_id: default
                 advanced:
@@ -1594,6 +1595,7 @@ display:
                     filter_rewrite_values: ''
                   collapsible: false
                   is_secondary: false
+                  no_reset: false
       access:
         type: none
         options: {  }
@@ -1697,7 +1699,8 @@ display:
         - 'languages:language_interface'
         - url
         - user
-      tags: {  }
+      tags:
+        - flag.flag.interested_in_project
   mentor_edit:
     id: mentor_edit
     display_title: 'Mentor Edit'
@@ -1935,7 +1938,8 @@ display:
         - 'languages:language_interface'
         - url
         - user
-      tags: {  }
+      tags:
+        - flag.flag.interested_in_project
   page_1:
     id: page_1
     display_title: Page
@@ -1960,7 +1964,8 @@ display:
         - 'languages:language_interface'
         - url
         - user
-      tags: {  }
+      tags:
+        - flag.flag.interested_in_project
   project_display:
     id: project_display
     display_title: Block
@@ -2020,7 +2025,8 @@ display:
         - 'languages:language_interface'
         - url
         - user
-      tags: {  }
+      tags:
+        - flag.flag.interested_in_project
   student_edit:
     id: student_edit
     display_title: 'Student Edit'
@@ -2258,7 +2264,8 @@ display:
         - 'languages:language_interface'
         - url
         - user
-      tags: {  }
+      tags:
+        - flag.flag.interested_in_project
   submitted_by_edit:
     id: submitted_by_edit
     display_title: 'Submitted By Edit'
@@ -2501,4 +2508,5 @@ display:
         - 'languages:language_interface'
         - url
         - user
-      tags: {  }
+      tags:
+        - flag.flag.interested_in_project

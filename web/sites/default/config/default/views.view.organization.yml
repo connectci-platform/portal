@@ -2446,6 +2446,7 @@ display:
                     filter_rewrite_values: ''
                   collapsible: false
                   is_secondary: false
+                  no_reset: false
                 select_all_none: false
                 soft_limit_include_children: false
       filters:
