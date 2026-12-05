@@ -13087,11 +13087,11 @@
         },
         {
             "name": "npm-asset/select2",
-            "version": "4.1.0",
+            "version": "4.2.0",
             "dist": {
                 "type": "tar",
-                "url": "https://registry.npmjs.org/select2/-/select2-4.1.0.tgz",
-                "shasum": "8b037e02a3c025beda07fed7f9ecc7d298036e1a"
+                "url": "https://registry.npmjs.org/select2/-/select2-4.2.0.tgz",
+                "shasum": "c98af11f99928ebb14caf9582d07a8f3c33d5e71"
             },
             "type": "npm-asset",
             "license": [
