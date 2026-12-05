@@ -37,6 +37,31 @@ When an item is resolved, delete it from this file.
 - **Last checked:** 2026-11-12 — issue status still Needs review (`8`); latest release
   is 2.0.1; no upstream commits since 2025-04-08. Not triggered.
 
+## better_exposed_filters — held on 7.x until select2 is replaced (D8-3163)
+
+- **Current:** `drupal/better_exposed_filters` `^7.2` (7.2.0, `^10.3 || ^11 || ^12`) with
+  `patches/bef-autosubmit-blur-resubmit-and-stale-cursor.patch` (jQuery version, D8-2813).
+  BEF 8.x dropped annotation-based widget plugins, which breaks the `bef_select2` widget
+  from the abandoned `drupal/select2` module (11 exposed filters across 6 views). A port of
+  the autosubmit patch to BEF 8's vanilla-JS `auto_submit.js` is saved at
+  `docs/bef-8-autosubmit-blur-resubmit-and-stale-cursor.patch`.
+- **Trigger:** either (a) D8-3163 is done and no config references `bef_select2`, or
+  (b) BEF announces end of life for the 7.x branch, or (c) a security advisory covers
+  7.x without a 7.x fix.
+- **Check:** `grep -rl bef_select2 docroot/sites/default/config/default`; Jira D8-3163
+  status; `curl -s https://updates.drupal.org/release-history/better_exposed_filters/current`
+  and read `<supported_branches>` (7.x still listed?) and the latest 7.x / 8.x versions;
+  https://www.drupal.org/project/better_exposed_filters "Branch support" section.
+- **Action:** change the constraint to `^8`, copy
+  `docs/bef-8-autosubmit-blur-resubmit-and-stale-cursor.patch` over
+  `patches/bef-autosubmit-blur-resubmit-and-stale-cursor.patch` (check it still applies to
+  the new release), delete the docs copy, run `composer patches-relock` and
+  `composer patches-repatch`, `drush updb`, export the changed views, and run
+  `ccmnet/members-search-autosubmit.cy.js` and `ccmnet/members-facets.cy.js`.
+- **Last checked:** 2026-12-03 — supported branches 6.0, 7.1, 7.2, 8.0; latest 7.2.0
+  (2026-10-09) and 8.0.0 (2026-12-01); no 7.x EOL announced; 6 views still use
+  `bef_select2`. Not triggered.
+
 ## email_change_verification — waiting on a Drupal 11 release (or deprecation)
 
 - **Current:** `drupal/email_change_verification` 1.0.0 (`composer.json`: `^1.0@beta`),

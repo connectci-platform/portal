@@ -989,6 +989,7 @@ display:
                   placeholder_text: ''
                   collapsible: false
                   is_secondary: false
+                  no_reset: false
               roles_target_id_1:
                 plugin_id: bef_select2
                 advanced:
@@ -997,6 +998,7 @@ display:
                     filter_rewrite_values: ''
                   collapsible: false
                   is_secondary: false
+                  no_reset: false
             combine:
               bef_format: default
               more_options:

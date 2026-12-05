@@ -838,6 +838,7 @@ display:
                   collapsible: false
                   collapsible_disable_automatic_open: false
                   is_secondary: false
+                  no_reset: false
                   hide_label: true
       access:
         type: role
