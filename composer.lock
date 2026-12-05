@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "5fcaa1d814a6b3b0816eec4cb2165092",
+    "content-hash": "a247d099be74b01dd867d5f70d92e00a",
     "packages": [
         {
             "name": "access/drupal_seamless_cilogon",
@@ -3464,7 +3464,7 @@
         },
         {
             "name": "drupal/domain_access",
-            "version": "3.0.1",
+            "version": "3.0.2",
             "require": {
                 "drupal/core": "^10.2 || ^11",
                 "drupal/domain": "*"
@@ -3472,8 +3472,8 @@
             "type": "metapackage",
             "extra": {
                 "drupal": {
-                    "version": "3.0.1",
-                    "datestamp": "1778231514",
+                    "version": "3.0.2",
+                    "datestamp": "1792605761",
                     "security-coverage": {
                         "status": "covered",
                         "message": "Covered by Drupal's security advisory policy"
@@ -3508,65 +3508,18 @@
             ],
             "description": "Domain-based access control for content.",
             "homepage": "https://www.drupal.org/project/domain",
+            "keywords": [
+                "Access control",
+                "Actively maintained"
+            ],
             "support": {
                 "source": "https://git.drupalcode.org/project/domain"
             },
-            "published-time": "2026-05-08T09:11:34+00:00"
-        },
-        {
-            "name": "drupal/domain_alias",
-            "version": "3.0.1",
-            "require": {
-                "drupal/core": "^10.2 || ^11",
-                "drupal/domain": "*"
-            },
-            "type": "metapackage",
-            "extra": {
-                "drupal": {
-                    "version": "3.0.1",
-                    "datestamp": "1778231514",
-                    "security-coverage": {
-                        "status": "covered",
-                        "message": "Covered by Drupal's security advisory policy"
-                    }
-                }
-            },
-            "notification-url": "https://packages.drupal.org/8/downloads",
-            "license": [
-                "GPL-2.0-or-later"
-            ],
-            "authors": [
-                {
-                    "name": "agentrickard",
-                    "homepage": "https://www.drupal.org/user/20975"
-                },
-                {
-                    "name": "danrod",
-                    "homepage": "https://www.drupal.org/user/19150"
-                },
-                {
-                    "name": "mably",
-                    "homepage": "https://www.drupal.org/user/3375160"
-                },
-                {
-                    "name": "nonsie",
-                    "homepage": "https://www.drupal.org/user/29899"
-                },
-                {
-                    "name": "webflo",
-                    "homepage": "https://www.drupal.org/user/254778"
-                }
-            ],
-            "description": "Maps multiple host requests to a single domain record.",
-            "homepage": "https://www.drupal.org/project/domain",
-            "support": {
-                "source": "https://git.drupalcode.org/project/domain"
-            },
-            "published-time": "2026-05-08T09:11:34+00:00"
+            "published-time": "2026-10-21T10:48:07+00:00"
         },
         {
             "name": "drupal/domain_config",
-            "version": "3.0.1",
+            "version": "3.0.2",
             "require": {
                 "drupal/core": "^10.2 || ^11",
                 "drupal/domain": "*"
@@ -3574,8 +3527,8 @@
             "type": "metapackage",
             "extra": {
                 "drupal": {
-                    "version": "3.0.1",
-                    "datestamp": "1778231514",
+                    "version": "3.0.2",
+                    "datestamp": "1792605761",
                     "security-coverage": {
                         "status": "covered",
                         "message": "Covered by Drupal's security advisory policy"
@@ -3610,10 +3563,14 @@
             ],
             "description": "Allows domain specific configuration.",
             "homepage": "https://www.drupal.org/project/domain",
+            "keywords": [
+                "Access control",
+                "Actively maintained"
+            ],
             "support": {
                 "source": "https://git.drupalcode.org/project/domain"
             },
-            "published-time": "2026-05-08T09:11:34+00:00"
+            "published-time": "2026-10-21T10:48:07+00:00"
         },
         {
             "name": "drupal/domain_entity",
@@ -3808,57 +3765,6 @@
                 "source": "http://cgit.drupalcode.org/domain_simple_sitemap",
                 "issues": "https://www.drupal.org/project/issues/domain_simple_sitemap"
             }
-        },
-        {
-            "name": "drupal/domain_source",
-            "version": "3.0.1",
-            "require": {
-                "drupal/core": "^10.2 || ^11",
-                "drupal/domain": "*"
-            },
-            "type": "metapackage",
-            "extra": {
-                "drupal": {
-                    "version": "3.0.1",
-                    "datestamp": "1778231514",
-                    "security-coverage": {
-                        "status": "covered",
-                        "message": "Covered by Drupal's security advisory policy"
-                    }
-                }
-            },
-            "notification-url": "https://packages.drupal.org/8/downloads",
-            "license": [
-                "GPL-2.0-or-later"
-            ],
-            "authors": [
-                {
-                    "name": "agentrickard",
-                    "homepage": "https://www.drupal.org/user/20975"
-                },
-                {
-                    "name": "danrod",
-                    "homepage": "https://www.drupal.org/user/19150"
-                },
-                {
-                    "name": "mably",
-                    "homepage": "https://www.drupal.org/user/3375160"
-                },
-                {
-                    "name": "nonsie",
-                    "homepage": "https://www.drupal.org/user/29899"
-                },
-                {
-                    "name": "webflo",
-                    "homepage": "https://www.drupal.org/user/254778"
-                }
-            ],
-            "description": "Domain-based path rewrites for content.",
-            "homepage": "https://www.drupal.org/project/domain",
-            "support": {
-                "source": "https://git.drupalcode.org/project/domain"
-            },
-            "published-time": "2026-05-08T09:11:34+00:00"
         },
         {
             "name": "drupal/domain_theme_switch",
