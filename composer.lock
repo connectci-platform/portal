@@ -13100,11 +13100,11 @@
         },
         {
             "name": "oit/facets_honeypot",
-            "version": "1.0.6",
+            "version": "1.0.7",
             "source": {
                 "type": "git",
                 "url": "https://github.com/UCBoulder/facets_honeypot.git",
-                "reference": "c8b58dbfb7a6925ef6aa3fde821646ad429d1744"
+                "reference": "f73019a0d9052bed6ae53b5193b511ccb476ab41"
             },
             "require": {
                 "drupal/core": "^10 || ^11"
@@ -13121,7 +13121,7 @@
             "keywords": [
                 "Drupal"
             ],
-            "time": "2025-11-07T15:14:51+00:00"
+            "time": "2026-11-09T22:32:47+00:00"
         },
         {
             "name": "oomphinc/composer-installers-extender",
