@@ -9812,26 +9812,29 @@
         },
         {
             "name": "drupal/views_contextual_filters_or",
-            "version": "1.5.0",
+            "version": "1.8.0",
             "source": {
                 "type": "git",
                 "url": "https://git.drupalcode.org/project/views_contextual_filters_or.git",
-                "reference": "8.x-1.5"
+                "reference": "8.x-1.8"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://ftp.drupal.org/files/projects/views_contextual_filters_or-8.x-1.5.zip",
-                "reference": "8.x-1.5",
-                "shasum": "76869718727d6860524dff359b33ea2a6460d00a"
+                "url": "https://ftp.drupal.org/files/projects/views_contextual_filters_or-8.x-1.8.zip",
+                "reference": "8.x-1.8",
+                "shasum": "46263e037ba5de05624755b5128f6c7c9efae1cb"
             },
             "require": {
-                "drupal/core": "^10 || ^11"
+                "drupal/core": "^10 || ^11 || ^12"
+            },
+            "require-dev": {
+                "drupal/search_api": "1.x-dev@dev"
             },
             "type": "drupal-module",
             "extra": {
                 "drupal": {
-                    "version": "8.x-1.5",
-                    "datestamp": "1736804267",
+                    "version": "8.x-1.8",
+                    "datestamp": "1794539256",
                     "security-coverage": {
                         "status": "covered",
                         "message": "Covered by Drupal's security advisory policy"
@@ -9856,7 +9859,8 @@
             "homepage": "https://www.drupal.org/project/views_contextual_filters_or",
             "support": {
                 "source": "https://git.drupalcode.org/project/views_contextual_filters_or"
-            }
+            },
+            "published-time": "2026-11-13T03:07:15+00:00"
         },
         {
             "name": "drupal/views_data_export",
