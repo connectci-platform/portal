@@ -1,0 +1,17 @@
+uuid: 0baa0526-d882-4323-8783-5c5db4dace8e
+langcode: en
+status: true
+dependencies:
+  module:
+    - advban
+title: 'Default cron handler'
+id: advban_cron
+weight: 0
+module: advban
+callback: 'advban#cron'
+scheduler:
+  id: simple
+launcher:
+  id: serial
+logger:
+  id: database
