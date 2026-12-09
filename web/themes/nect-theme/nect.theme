@@ -10,7 +10,6 @@
 use Drupal\Component\Utility\Html;
 use Drupal\Component\Utility\UrlHelper;
 use Drupal\Core\Form\FormStateInterface;
-use Drupal\Core\Url;
 use Drupal\user\Entity\User;
 
 /**
@@ -190,17 +189,6 @@ function nect_template_preprocess_default_variables_alter(&$variables) {
   $token = \Drupal::token();
   $domainName = t('[domain:name]');
   $variables['cur_domain_name'] = Html::getClass($token->replace($domainName));
-}
-
-/**
- *
- */
-function nect_preprocess_menu_local_task(&$variables) {
-  /** @var \Drupal\Core\Url $url */
-  $url = $variables['link']['#url'];
-  if ($url instanceof Url && $url->getRouteName() == 'role_delegation.edit_form') {
-    $variables['link']['#options']['attributes']['class'][] = 'd-none';
-  }
 }
 
 /**

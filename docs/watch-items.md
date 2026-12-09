@@ -34,7 +34,7 @@ When an item is resolved, delete it from this file.
   `composer.json`, change the requirement back to a normal constraint (for example
   `^2.0.2`), run `composer update drupal/domain_menu_access`, and verify domain-specific
   menu visibility still works.
-- **Last checked:** 2026-11-12 — issue status still Needs review (`8`); latest release
+- **Last checked:** 2026-12-08 — issue status still Needs review (`8`); latest release
   is 2.0.1; no upstream commits since 2025-04-08. Not triggered.
 
 ## email_change_verification — waiting on a Drupal 11 release (or deprecation)
@@ -61,6 +61,32 @@ When an item is resolved, delete it from this file.
   migrate to `drupal/email_confirmer` + `email_confirmer_user`: port the subject, body,
   message, and 8-hour timeout from `email_change_verification.config`, and decide how to
   handle pending `mail_change` values at cutover.
-- **Last checked:** 2026-11-12 — latest release is still 1.0.0 (`^9.1 || ^10`); MR !7
+- **Last checked:** 2026-12-08 — latest release is still 1.0.0 (`^9.1 || ^10`); MR !7
   (D11) open and unmerged; issue #3337087 is Postponed (`4`), no deprecation. Not
   triggered.
+
+## jsonapi_views — local patch for NULL view preview (500 on failed contextual argument)
+
+- **Current:** `drupal/jsonapi_views` 1.2.0 with the local patch
+  `patches/jsonapi_views-null-view-preview.patch` (listed in `composer.patches.json`).
+  Issue #3202583 changed `ViewsResource::process()` in 1.2.0 to pass
+  `$view->preview()` straight into `CacheableMetadata::createFromRenderArray()`.
+  `preview()` returns NULL when the view build fails, for example when a contextual
+  argument fails validation with the "not found" action. That turns the request into a
+  500. Affected: `mcp_my_announcements` and `mcp_my_affinity_groups` (uid argument,
+  `entity:user` validation) for anonymous requests. Covered by
+  `tests/cypress/cypress/e2e/accessmatch3/x-api/mcp-views-api.cy.js`. The patch treats a
+  non-array preview as an empty result and takes cacheability from the display plus the
+  view's config tag. When this was added (2026-12-04), no upstream issue existed for it.
+- **Trigger:** an upstream issue for this bug is fixed **and** the fix is in a tagged
+  release newer than 1.2.0.
+- **Check:** search the issue queue:
+  `curl -s -G "https://git.drupalcode.org/api/v4/projects/project%2Fjsonapi_views/issues" --data-urlencode "search=createFromRenderArray"`
+  (also try `search=preview`). Check releases with
+  `curl -s https://updates.drupal.org/release-history/jsonapi_views/current`. Then
+  confirm `src/Resource/ViewsResource.php` in the new release handles a NULL preview.
+- **Action:** update `drupal/jsonapi_views`, remove its entry from
+  `composer.patches.json`, delete the patch file, run `composer patches-relock` and
+  `composer patches-repatch`, then run the accessmatch3 `x-api` Cypress specs.
+- **Last checked:** 2026-12-08 — upstream issue #3599429 now exists (opened 2026-12-04,
+  still open, no fix); latest release is 1.2.0. Not triggered.

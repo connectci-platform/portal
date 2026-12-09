@@ -55,7 +55,7 @@ describe("test KB Resources form", () => {
     cy.contains('Is draft');
     cy.contains('Webform');
     cy.contains('Delete submission');
-    cy.get('.nav > :nth-child(2) > .nav-link').contains('Edit').click();
+    cy.clickTopBarEdit();
     cy.request('/form/resource').its('status').should('eq', 200);
   });
 
