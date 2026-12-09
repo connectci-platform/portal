@@ -37,7 +37,7 @@ class NoContainerInjectionRule implements Rule {
       // Resolve the fully-qualified name from a Name node.
       $fqn = NULL;
       if ($type instanceof Node\Name\FullyQualified) {
-        $fqn = implode('\\', $type->parts);
+        $fqn = $type->toString();
       }
       elseif ($type instanceof Node\Name) {
         // Resolve relative name against the current namespace.

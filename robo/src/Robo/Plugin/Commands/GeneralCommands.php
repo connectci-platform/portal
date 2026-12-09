@@ -403,7 +403,7 @@ class GeneralCommands extends Tasks {
     $this->_exec("touch log.txt");
     if ($module == 'drupal/core') {
       $this->say("Updating Drupal core");
-      $this->_exec("composer update drupal/core-recommended drupal/core-composer-scaffold drupal/core-dev --ignore-platform-reqs -W >log.txt 2>&1");
+      $this->_exec("composer update drupal/core-recommended drupal/core-composer-scaffold drupal/core-project-message drupal/core-dev --ignore-platform-reqs -W >log.txt 2>&1");
       $this->composerUpdates('/Upgrading (drupal)\/core \((.* => .*)\)$/mU', TRUE);
     }
     elseif (!empty($module)) {

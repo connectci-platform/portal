@@ -87,7 +87,6 @@
         "drupal/crawler_rate_limit": "^3.0@beta",
         "drupal/csv_serialization": "^4.0",
         "drupal/ctools": "^4.1.0",
-        "drupal/ctools_views": "^4.1.0",
         "drupal/datalayer": "^2.0@RC",
         "drupal/devel_kint_extras": "^1.1",
         "drupal/domain": "^3.0",
@@ -111,7 +110,6 @@
         "drupal/fontawesome": "^3.0.0",
         "drupal/gtm": "^1.8",
         "drupal/honeypot": "^2.2.2",
-        "drupal/image_captcha": "^2.0",
         "drupal/imce": "^3.0",
         "drupal/inline_entity_form": "^3.1.0",
         "drupal/jquery_ui": "^1.7",
@@ -206,11 +204,10 @@
         "drupal/core-dev": "^11.4.0",
         "drupal/devel": "^5.4",
         "drupal/examples": "^4.0",
-        "mglaman/drupal-check": "^1.4",
-        "palantirnet/drupal-rector": "^0.20",
+        "palantirnet/drupal-rector": "^1.2",
         "phpspec/prophecy-phpunit": "^2",
-        "phpstan/phpstan": "^1.9",
-        "phpstan/phpstan-deprecation-rules": "^1.0"
+        "phpstan/phpstan": "^2.4",
+        "phpstan/phpstan-deprecation-rules": "^2.0"
     },
     "conflict": {
         "drupal/drupal": "*"
