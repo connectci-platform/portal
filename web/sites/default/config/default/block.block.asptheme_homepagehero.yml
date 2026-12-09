@@ -19,6 +19,7 @@ settings:
   label_display: '0'
   provider: access_misc
   assistant_url: 'https://qa.access-ci.org/'
+  docs_url: 'https://access-ci.atlassian.net/wiki/spaces/ACCESSdocumentation/overview'
 visibility:
   request_path:
     id: request_path

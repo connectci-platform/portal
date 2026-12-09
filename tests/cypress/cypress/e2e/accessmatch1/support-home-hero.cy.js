@@ -2,10 +2,11 @@
     Checks the hero search on the ACCESS Support homepage (/support-home): the
     Ask form attributes, empty-submit behavior, that submitting the form or
     clicking a suggested-prompt chip fires a "qa-bot:ask" event with the
-    question (opening the on-page chat widget) instead of navigating, and that
-    the form and chips keep their no-JavaScript fallback (GET to the configured
-    URL with the question as q). Also checks that the "Open a help ticket" link
-    points to /help-ticket.
+    question (opening the on-page chat widget) instead of navigating, that
+    nothing in the hero links or submits to the full-page assistant, and that
+    the floating ACCESS Assistant opens with the submitted question as the
+    visitor's message. Also checks that the "Open a help ticket" link points
+    to /help-ticket.
 */
 describe("Support homepage hero", () => {
   // Records every qa-bot:ask event on the page under test into
@@ -31,8 +32,7 @@ describe("Support homepage hero", () => {
     recordAskEvents();
   });
 
-  it("Should have a required q input and submit with GET", () => {
-    cy.get(".homepage-hero__search").should("have.attr", "method", "get");
+  it("Should have a required q input", () => {
     cy.get(".homepage-hero__search input[name='q']")
       .should("have.attr", "required")
       .and("not.be.undefined");
@@ -86,7 +86,7 @@ describe("Support homepage hero", () => {
 
   it("Should fire qa-bot:ask with the chip's question when a prompt is clicked", () => {
     cy.location("pathname").then((pathname) => {
-      cy.get(".homepage-hero__prompts a")
+      cy.get(".homepage-hero__prompts button")
         .should("have.length.at.least", 1)
         .each(($a, index) => {
           const question = $a.text().trim();
@@ -102,28 +102,63 @@ describe("Support homepage hero", () => {
     });
   });
 
-  it("Should keep the no-JavaScript fallback on the form and chips", () => {
-    cy.get(".homepage-hero__search")
-      .should("have.attr", "method", "get")
-      .invoke("attr", "action")
-      .then((action) => {
-        const actionUrl = new URL(action);
+  // The floating ACCESS Assistant renders inside a shadow root on #qa-bot.
+  // The answer is stubbed so the test never queries the live assistant.
+  it(
+    "Should open the assistant with the typed question as the visitor's message",
+    { includeShadowDom: true },
+    () => {
+      const question = "What is an allocation?";
 
-        cy.get(".homepage-hero__search input[name='q']")
-          .should("have.attr", "required")
-          .and("not.be.undefined");
+      cy.intercept("POST", /qa-bot-proxy|\/api\/v1\/query|\/access\/chat/, {
+        statusCode: 200,
+        body: { response: "Stubbed answer." },
+      }).as("query");
 
-        cy.get(".homepage-hero__prompts a")
-          .should("have.length.at.least", 1)
-          .each(($a) => {
-            const url = new URL($a.attr("href"), actionUrl);
-            expect(url.origin + url.pathname).to.eq(
-              actionUrl.origin + actionUrl.pathname,
-            );
-            expect(url.searchParams.get("q")).to.eq($a.text().trim());
-            expect($a.attr("target")).to.be.undefined;
-          });
+      // The widget loads from a CDN after the page; wait for its launcher.
+      cy.get("#qa-bot .rcb-toggle-button", { timeout: 20000 }).should("exist");
+      cy.get("#qa-bot .rcb-window-open").should("not.exist");
+
+      cy.get(".homepage-hero__search input[name='q']").type(question);
+      cy.get(".homepage-hero__search button[type='submit']").click();
+
+      cy.get("#qa-bot .rcb-window-open", { timeout: 10000 }).should("exist");
+      cy.get("#qa-bot .rcb-user-message")
+        .should("have.length", 1)
+        .and("contain.text", question);
+      cy.get("@query.all").should("have.length", 1);
+    },
+  );
+
+  // The documentation is still in Confluence; the link is a block setting.
+  it("Should link Search the documentation to the configured URL", () => {
+    cy.get(".homepage-hero__browse a")
+      .should("have.attr", "href")
+      .and("match", /^https:\/\/access-ci\.atlassian\.net\/wiki\//);
+  });
+
+  it("Should say so when the assistant cannot take the question", () => {
+    cy.get(".homepage-hero__notice").should("not.be.visible");
+
+    cy.window().then((win) => {
+      win.dispatchEvent(new win.CustomEvent("qa-bot:ask-failed"));
+    });
+
+    cy.get(".homepage-hero__notice")
+      .should("be.visible")
+      .and("contain.text", "couldn't take your question");
+  });
+
+  // The full-page assistant is not approved yet, so nothing in the hero may
+  // link or submit to it, with or without JavaScript.
+  it("Should not link or submit to the full-page assistant", () => {
+    cy.get(".homepage-hero__search").should("not.have.attr", "action");
+    cy.get(".homepage-hero__prompts button")
+      .should("have.length.at.least", 1)
+      .each(($button) => {
+        expect($button.attr("type")).to.eq("button");
       });
+    cy.get(".homepage-hero__prompts a").should("not.exist");
   });
 });
 
