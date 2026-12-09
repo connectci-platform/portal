@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "97c1fa8f2065427a9e31914acd8b5044",
+    "content-hash": "f0329e708408f76a82370da8d4de964d",
     "packages": [
         {
             "name": "access/drupal_seamless_cilogon",
@@ -4686,17 +4686,17 @@
         },
         {
             "name": "drupal/filter_perms",
-            "version": "2.0.3",
+            "version": "2.0.4",
             "source": {
                 "type": "git",
                 "url": "https://git.drupalcode.org/project/filter_perms.git",
-                "reference": "2.0.3"
+                "reference": "2.0.4"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://ftp.drupal.org/files/projects/filter_perms-2.0.3.zip",
-                "reference": "2.0.3",
-                "shasum": "c7ba5a1a2aef20698ea8ef0e7e26bbbd3f236793"
+                "url": "https://ftp.drupal.org/files/projects/filter_perms-2.0.4.zip",
+                "reference": "2.0.4",
+                "shasum": "93b40bb3fae3d2b46859f12fdcd75e9f811aa5a1"
             },
             "require": {
                 "drupal/core": "^10.3 || ^11 || ^12"
@@ -4707,8 +4707,8 @@
             "type": "drupal-module",
             "extra": {
                 "drupal": {
-                    "version": "2.0.3",
-                    "datestamp": "1785212600",
+                    "version": "2.0.4",
+                    "datestamp": "1795131387",
                     "security-coverage": {
                         "status": "covered",
                         "message": "Covered by Drupal's security advisory policy"
@@ -4751,10 +4751,15 @@
             ],
             "description": "Provides role and module filters to simplify the user permissions page.",
             "homepage": "https://www.drupal.org/project/filter_perms",
+            "keywords": [
+                "Access control",
+                "Actively maintained"
+            ],
             "support": {
                 "source": "http://cgit.drupalcode.org/filter_perms",
                 "issues": "https://www.drupal.org/project/issues/filter_perms?categories=All"
-            }
+            },
+            "published-time": "2026-11-19T23:35:05+00:00"
         },
         {
             "name": "drupal/flag",
@@ -5016,73 +5021,6 @@
                 "source": "https://git.drupalcode.org/project/honeypot",
                 "issues": "https://www.drupal.org/project/issues/honeypot"
             }
-        },
-        {
-            "name": "drupal/image_captcha",
-            "version": "2.0.10",
-            "require": {
-                "drupal/captcha": "*",
-                "drupal/core": "^9.5 || ^10 || ^11"
-            },
-            "type": "metapackage",
-            "extra": {
-                "drupal": {
-                    "version": "2.0.10",
-                    "datestamp": "1772046216",
-                    "security-coverage": {
-                        "status": "covered",
-                        "message": "Covered by Drupal's security advisory policy"
-                    }
-                }
-            },
-            "notification-url": "https://packages.drupal.org/8/downloads",
-            "license": [
-                "GPL-2.0-or-later"
-            ],
-            "authors": [
-                {
-                    "name": "anybody",
-                    "homepage": "https://www.drupal.org/user/291091"
-                },
-                {
-                    "name": "elachlan",
-                    "homepage": "https://www.drupal.org/user/1021502"
-                },
-                {
-                    "name": "grevil",
-                    "homepage": "https://www.drupal.org/user/3668491"
-                },
-                {
-                    "name": "japerry",
-                    "homepage": "https://www.drupal.org/user/45640"
-                },
-                {
-                    "name": "naveenvalecha",
-                    "homepage": "https://www.drupal.org/user/2665733"
-                },
-                {
-                    "name": "podarok",
-                    "homepage": "https://www.drupal.org/user/116002"
-                },
-                {
-                    "name": "robloach",
-                    "homepage": "https://www.drupal.org/user/61114"
-                },
-                {
-                    "name": "thomas.frobieter",
-                    "homepage": "https://www.drupal.org/user/409335"
-                },
-                {
-                    "name": "wundo",
-                    "homepage": "https://www.drupal.org/user/25523"
-                }
-            ],
-            "description": "Provides an image based CAPTCHA.",
-            "homepage": "https://www.drupal.org/project/captcha",
-            "support": {
-                "source": "https://git.drupalcode.org/project/captcha"
-            },
-            "published-time": "2026-02-09T14:32:06+00:00"
         },
         {
             "name": "drupal/imce",
@@ -6496,17 +6434,17 @@
         },
         {
             "name": "drupal/menu_link_attributes",
-            "version": "1.8.0",
+            "version": "1.10.0",
             "source": {
                 "type": "git",
                 "url": "https://git.drupalcode.org/project/menu_link_attributes.git",
-                "reference": "8.x-1.8"
+                "reference": "8.x-1.10"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://ftp.drupal.org/files/projects/menu_link_attributes-8.x-1.8.zip",
-                "reference": "8.x-1.8",
-                "shasum": "fa43877ea827230cf02b3e7284b21746e0188b7f"
+                "url": "https://ftp.drupal.org/files/projects/menu_link_attributes-8.x-1.10.zip",
+                "reference": "8.x-1.10",
+                "shasum": "84cacbda3a6a3998aad5abd4ea2af99b9c310ced"
             },
             "require": {
                 "drupal/core": "^8 || ^9 || ^10 || ^11"
@@ -6514,8 +6452,8 @@
             "type": "drupal-module",
             "extra": {
                 "drupal": {
-                    "version": "8.x-1.8",
-                    "datestamp": "1791390832",
+                    "version": "8.x-1.10",
+                    "datestamp": "1791530764",
                     "security-coverage": {
                         "status": "covered",
                         "message": "Covered by Drupal's security advisory policy"
@@ -6540,6 +6478,10 @@
                     "homepage": "https://www.drupal.org/user/122464"
                 },
                 {
+                    "name": "norman.lol",
+                    "homepage": "https://www.drupal.org/user/2482808"
+                },
+                {
                     "name": "yannickoo",
                     "homepage": "https://www.drupal.org/user/531118"
                 }
@@ -6547,12 +6489,14 @@
             "description": "Allows you to add attributes to menu links.",
             "homepage": "http://drupal.org/project/menu_link_attributes",
             "keywords": [
+                "Administration tools",
                 "Drupal"
             ],
             "support": {
                 "source": "http://cgit.drupalcode.org/menu_link_attributes",
                 "issues": "http://drupal.org/project/issues/menu_link_attributes"
-            }
+            },
+            "published-time": "2026-10-08T14:10:00+00:00"
         },
         {
             "name": "drupal/metatag",
@@ -8415,17 +8359,17 @@
         },
         {
             "name": "drupal/search_api",
-            "version": "1.43.0",
+            "version": "1.44.0",
             "source": {
                 "type": "git",
                 "url": "https://git.drupalcode.org/project/search_api.git",
-                "reference": "8.x-1.43"
+                "reference": "8.x-1.44"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://ftp.drupal.org/files/projects/search_api-8.x-1.43.zip",
-                "reference": "8.x-1.43",
-                "shasum": "2176deccfe21141e357c9002ea8e6a7560e91a23"
+                "url": "https://ftp.drupal.org/files/projects/search_api-8.x-1.44.zip",
+                "reference": "8.x-1.44",
+                "shasum": "7753db832cf47728ef27353474c5df61f305468c"
             },
             "require": {
                 "drupal/core": "^10.3 || ^11 || ^12"
@@ -8434,6 +8378,7 @@
                 "drupal/search_api_solr": "2.* || 3.0 || 3.1"
             },
             "require-dev": {
+                "consolidation/annotated-command": "^2.12|^4.1",
                 "drupal/config_readonly": "1.x-dev",
                 "drupal/language_fallback_fix": "1.x-dev",
                 "drupal/search_api_autocomplete": "1.x-dev",
@@ -8447,8 +8392,8 @@
             "type": "drupal-module",
             "extra": {
                 "drupal": {
-                    "version": "8.x-1.43",
-                    "datestamp": "1793194856",
+                    "version": "8.x-1.44",
+                    "datestamp": "1796753478",
                     "security-coverage": {
                         "status": "covered",
                         "message": "Covered by Drupal's security advisory policy"
@@ -8478,12 +8423,16 @@
             ],
             "description": "Provides a generic framework for modules offering search capabilities.",
             "homepage": "https://www.drupal.org/project/search_api",
+            "keywords": [
+                "Actively maintained",
+                "Site search"
+            ],
             "support": {
                 "source": "https://git.drupalcode.org/project/search_api",
                 "issues": "https://www.drupal.org/project/issues/search_api",
                 "irc": "irc://irc.freenode.org/drupal-search-api"
             },
-            "published-time": "2026-10-28T09:14:58+00:00"
+            "published-time": "2026-12-08T18:10:57+00:00"
         },
         {
             "name": "drupal/search_exclude",
@@ -9158,17 +9107,17 @@
         },
         {
             "name": "drupal/symfony_mailer_log",
-            "version": "1.2.7",
+            "version": "1.2.8",
             "source": {
                 "type": "git",
                 "url": "https://git.drupalcode.org/project/symfony_mailer_log.git",
-                "reference": "1.2.7"
+                "reference": "1.2.8"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://ftp.drupal.org/files/projects/symfony_mailer_log-1.2.7.zip",
-                "reference": "1.2.7",
-                "shasum": "fdaae09e97a3629a7679f61fe649851af2a952df"
+                "url": "https://ftp.drupal.org/files/projects/symfony_mailer_log-1.2.8.zip",
+                "reference": "1.2.8",
+                "shasum": "91e4e4e958fbc340c61549bb1c3d0f1f79e9a60e"
             },
             "require": {
                 "drupal/core": "^10.3 || ^11 || ^12",
@@ -9180,8 +9129,8 @@
             "type": "drupal-module",
             "extra": {
                 "drupal": {
-                    "version": "1.2.7",
-                    "datestamp": "1788366611",
+                    "version": "1.2.8",
+                    "datestamp": "1792694502",
                     "security-coverage": {
                         "status": "covered",
                         "message": "Covered by Drupal's security advisory policy"
@@ -9204,7 +9153,8 @@
             "support": {
                 "source": "https://git.drupalcode.org/project/symfony_mailer_log",
                 "issues": "https://www.drupal.org/project/issues/symfony_mailer_log"
-            }
+            },
+            "published-time": "2026-10-22T18:41:21+00:00"
         },
         {
             "name": "drupal/taxonomy_term_depth",

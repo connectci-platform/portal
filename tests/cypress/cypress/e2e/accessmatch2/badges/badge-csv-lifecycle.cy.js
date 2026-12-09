@@ -59,6 +59,18 @@ describe('Badge CSV Lifecycle — badges / MATCH', () => {
     // Wait for AJAX to complete and repopulate badge dropdown.
     cy.wait('@vocabAjax');
 
+    // cy.wait() resolves when the response arrives, but Drupal swaps in the
+    // new badge dropdown afterwards, while it applies the AJAX commands.
+    // The default vocabulary option list can already contain the badge
+    // term, so selecting before the swap lets it reset the choice to
+    // "- Select -". Drupal clears ajax.ajaxing only after every command
+    // has run, so wait for that.
+    cy.window().should((win) => {
+      const busy = (win.Drupal.ajax.instances || [])
+        .some((instance) => instance && instance.ajaxing);
+      expect(busy, 'Drupal AJAX still in progress').to.be.false;
+    });
+
     // Now select the MATCH badge term from the refreshed dropdown.
     // After AJAX, Drupal increments the element ID, so use the wrapper.
     // Wait for the MATCH option specifically — length.gt(1) can match
@@ -68,6 +80,8 @@ describe('Badge CSV Lifecycle — badges / MATCH', () => {
       .contains(BADGE_TERM)
       .should('exist');
     cy.get('#badge-term-wrapper select').select(BADGE_TERM);
+    cy.get('#badge-term-wrapper select option:selected')
+      .should('have.text', BADGE_TERM);
 
     // Upload CSV fixture.
     cy.get('#edit-csv-file').selectFile('cypress/fixtures/badge-test.csv');
