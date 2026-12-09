@@ -9163,17 +9163,17 @@
         },
         {
             "name": "drupal/symfony_mailer_log",
-            "version": "1.2.7",
+            "version": "1.2.8",
             "source": {
                 "type": "git",
                 "url": "https://git.drupalcode.org/project/symfony_mailer_log.git",
-                "reference": "1.2.7"
+                "reference": "1.2.8"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://ftp.drupal.org/files/projects/symfony_mailer_log-1.2.7.zip",
-                "reference": "1.2.7",
-                "shasum": "fdaae09e97a3629a7679f61fe649851af2a952df"
+                "url": "https://ftp.drupal.org/files/projects/symfony_mailer_log-1.2.8.zip",
+                "reference": "1.2.8",
+                "shasum": "91e4e4e958fbc340c61549bb1c3d0f1f79e9a60e"
             },
             "require": {
                 "drupal/core": "^10.3 || ^11 || ^12",
@@ -9185,8 +9185,8 @@
             "type": "drupal-module",
             "extra": {
                 "drupal": {
-                    "version": "1.2.7",
-                    "datestamp": "1788366611",
+                    "version": "1.2.8",
+                    "datestamp": "1792694502",
                     "security-coverage": {
                         "status": "covered",
                         "message": "Covered by Drupal's security advisory policy"
@@ -9209,7 +9209,8 @@
             "support": {
                 "source": "https://git.drupalcode.org/project/symfony_mailer_log",
                 "issues": "https://www.drupal.org/project/issues/symfony_mailer_log"
-            }
+            },
+            "published-time": "2026-10-22T18:41:21+00:00"
         },
         {
             "name": "drupal/taxonomy_term_depth",
