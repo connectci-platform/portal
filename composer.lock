@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "453a3b8546909424784c8c7cc0d4c9fc",
+    "content-hash": "d6e6fb72820dc02bba531c8e928e87df",
     "packages": [
         {
             "name": "access/drupal_seamless_cilogon",
@@ -474,17 +474,18 @@
         },
         {
             "name": "connectci/access",
-            "version": "dev-d8-2934",
+            "version": "3.0.x-dev",
             "source": {
                 "type": "git",
                 "url": "https://github.com/connectci-platform/access.git",
-                "reference": "ea3e6b04663ac1f8f1e9f697f164d9f47bc9f388"
+                "reference": "41f052a6b8cbc0b1b39d6c4d91151e11ea13c6e9"
             },
             "require": {
                 "firebase/php-jwt": "^6.0 || ^7.0",
                 "gioni06/gpt3-tokenizer": "^1.2",
                 "openai-php/client": "^0.10"
             },
+            "default-branch": true,
             "type": "drupal-custom-module",
             "license": [
                 "GPL-2.0+"
@@ -500,16 +501,17 @@
                 "issues": "https://github.com/connectci-platform/access/issues",
                 "source": "https://github.com/connectci-platform/access"
             },
-            "time": "2026-12-04T18:54:11+00:00"
+            "time": "2026-12-09T16:38:29+00:00"
         },
         {
             "name": "connectci/asp-theme",
-            "version": "dev-d8-2934",
+            "version": "dev-main",
             "source": {
                 "type": "git",
                 "url": "https://github.com/connectci-platform/aspTheme.git",
-                "reference": "18a43b939dc143da8ff5b90e5309a0d8ef2394d8"
+                "reference": "5be7ffae4201c76869f64c4c6de579a0e6c5da8b"
             },
+            "default-branch": true,
             "type": "drupal-theme",
             "license": [
                 "MIT"
@@ -525,7 +527,7 @@
                 "issues": "https://github.com/connectci-platform/aspTheme/issues",
                 "source": "https://github.com/connectci-platform/aspTheme"
             },
-            "time": "2026-12-09T14:58:20+00:00"
+            "time": "2026-12-09T16:38:41+00:00"
         },
         {
             "name": "connectci/campus-champions-theme",
