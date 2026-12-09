@@ -13,6 +13,8 @@
  * with one review) and appverse-review-status.php (sets the run status and
  * can land a new review, as a finished run does). cy.clock() is installed
  * before cy.visit() so the page's 30 second poll can be ticked.
+ *
+ * The hub filter tests (D8-2930) cover the moderation-state All and Clear links.
  */
 
 const ADMIN_EMAIL = 'administrator@amptesting.com';
@@ -20,8 +22,8 @@ const ADMIN_PASS = 'b8QW]X9h7#5n';
 const SEED_SCRIPT = '/var/www/html/tests/cypress/cypress/fixtures/scripts/appverse-seed.php';
 const STATUS_SCRIPT = '/var/www/html/tests/cypress/cypress/fixtures/scripts/appverse-review-status.php';
 
-function seedRepo(title, extras = '') {
-  const cmd = `ddev drush php:script ${SEED_SCRIPT} -- '${title}' ready_for_review 0 draft ${extras}`.trim();
+function seedRepo(title, extras = '', state = 'ready_for_review') {
+  const cmd = `ddev drush php:script ${SEED_SCRIPT} -- '${title}' ${state} 0 draft ${extras}`.trim();
   return cy.exec(cmd, { timeout: 90000 }).then((res) => {
     const match = (res.stdout || '').match(/^APPVERSE_SEED_RESULT:(\{.*\})\s*$/m);
     expect(match, `seed output: ${res.stdout} ${res.stderr}`).to.not.equal(null);
@@ -204,7 +206,7 @@ describe('Appverse hub filters and review header', () => {
     });
   });
 
-  it('selects every state from the All link, with no Clear', () => {
+  it('selects every state from the All link, and empties the box with Clear (D8-2930)', () => {
     cy.visit('/appverse/manage-repos');
     cy.get('#edit-moderation-state').find('option:selected').should('have.length', 1);
     cy.get('[data-select-all="moderation_state"]').click();
@@ -212,7 +214,54 @@ describe('Appverse hub filters and review header', () => {
       expect(selected.length).to.be.greaterThan(1);
       expect([...selected].map((o) => o.value)).not.to.include('needs_attention');
     });
-    cy.get('[data-select-clear="moderation_state"]').should('not.exist');
+    cy.get('[data-select-clear="moderation_state"]').should('be.visible').click();
+    cy.get('#edit-moderation-state').find('option:selected').should('have.length', 0);
+    cy.get('.appverse-hub-moderation .select2-selection__choice').should('not.exist');
+  });
+
+  it('shows repos in every state after Clear and Apply (D8-2930)', () => {
+    // Seeded repos have no review, so only the ready_for_review one is in
+    // Needs attention (the default); the others show only under All. Every
+    // workflow state is listed on Manage Repos under All, so all six are seeded.
+    const states = ['draft', 'ready_for_review', 'needs_adjustment', 'published', 'archived', 'declined'];
+    const titles = {
+      draft: 'Hub Clear Draft',
+      ready_for_review: 'Hub Clear Ready',
+      needs_adjustment: 'Hub Clear Adjust',
+      published: 'Hub Clear Published',
+      archived: 'Hub Clear Archived',
+      declined: 'Hub Clear Declined',
+    };
+    const nids = {};
+    // Chained so each seed finishes before the next starts.
+    states.reduce(
+      (chain, state) => chain.then(() => seedRepo(titles[state], '', state).then((seeded) => { nids[state] = seeded.nid; })),
+      cy.wrap(null),
+    ).then(() => {
+      // Baseline: the Needs attention default hides the settled states.
+      cy.visit('/appverse/manage-repos?title=Hub+Clear');
+      cy.get(`#appverse-repo-${nids.ready_for_review}`).should('exist');
+      cy.get(`#appverse-repo-${nids.published}`).should('not.exist');
+      cy.get(`#appverse-repo-${nids.archived}`).should('not.exist');
+
+      cy.get('[data-select-clear="moderation_state"]').click();
+      cy.get('.views-exposed-form input[type=submit]').first().click();
+
+      cy.url().should('contain', 'ms=1').and('not.match', /moderation_state/);
+      states.forEach((state) => {
+        cy.get(`#appverse-repo-${nids[state]}`).should('exist');
+      });
+      cy.get('#edit-moderation-state').find('option').then((options) => {
+        const stateOptions = [...options].filter((o) => o.value.startsWith('appverse_editorial-'));
+        expect(stateOptions.length).to.be.greaterThan(1);
+        stateOptions.forEach((o) => {
+          cy.get('#edit-moderation-state').find(`option[value="${o.value}"]`).should('be.selected');
+        });
+        cy.get('#edit-moderation-state').find('option[value="needs_attention"]').should('not.be.selected');
+        cy.get('.appverse-hub-moderation .select2-selection__choice').filter(':visible')
+          .should('have.length.at.least', stateOptions.length);
+      });
+    });
   });
 
   it('folds the filters behind a toggle on a phone, and not on desktop', () => {
