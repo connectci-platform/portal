@@ -103,20 +103,42 @@ describe("Support homepage hero", () => {
   });
 
   // The floating ACCESS Assistant renders inside a shadow root on #qa-bot.
-  // The answer is stubbed so the test never queries the live assistant.
+  // It only mounts when the page carries the QA bot API key, which CI does not
+  // have, so the test adds a placeholder key to the page's drupalSettings. The
+  // answer is stubbed so the test never queries the live assistant.
   it(
     "Should open the assistant with the typed question as the visitor's message",
     { includeShadowDom: true },
     () => {
       const question = "What is an allocation?";
+      const settingsScript =
+        /(<script type="application\/json" data-drupal-selector="drupal-settings-json">)([\s\S]*?)(<\/script>)/;
 
+      cy.intercept("GET", "/support-home", (req) => {
+        // A cached page would skip the rewrite below.
+        delete req.headers["if-none-match"];
+        delete req.headers["if-modified-since"];
+        req.continue((res) => {
+          res.body = res.body.replace(settingsScript, (all, open, json, close) => {
+            const settings = JSON.parse(json);
+            settings.access = { ...settings.access, qaApiKey: "cypress-key" };
+            return open + JSON.stringify(settings) + close;
+          });
+        });
+      }).as("page");
       cy.intercept("POST", /qa-bot-proxy|\/api\/v1\/query|\/access\/chat/, {
         statusCode: 200,
         body: { response: "Stubbed answer." },
       }).as("query");
 
+      cy.visit("/support-home");
+      cy.wait("@page");
+      cy.get(".homepage-hero__search[data-once~='homepage-hero-ask']").should(
+        "exist",
+      );
+
       // The widget loads from a CDN after the page; wait for its launcher.
-      cy.get("#qa-bot .rcb-toggle-button", { timeout: 20000 }).should("exist");
+      cy.get("#qa-bot .rcb-toggle-button", { timeout: 30000 }).should("exist");
       cy.get("#qa-bot .rcb-window-open").should("not.exist");
 
       cy.get(".homepage-hero__search input[name='q']").type(question);
