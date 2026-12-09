@@ -478,7 +478,7 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/connectci-platform/access.git",
-                "reference": "b24e6b92d8a2df88ebd3aa1ac6d5bee2e2eed17a"
+                "reference": "a20f193984629b2349c80fb914686efe3b8cfb24"
             },
             "require": {
                 "firebase/php-jwt": "^6.0 || ^7.0",
@@ -501,7 +501,7 @@
                 "issues": "https://github.com/connectci-platform/access/issues",
                 "source": "https://github.com/connectci-platform/access"
             },
-            "time": "2026-12-09T13:32:40+00:00"
+            "time": "2026-12-09T19:36:14+00:00"
         },
         {
             "name": "connectci/asp-theme",
@@ -509,7 +509,7 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/connectci-platform/aspTheme.git",
-                "reference": "ea6e8bb9393f75955cf59117c629cc1efa806273"
+                "reference": "5be7ffae4201c76869f64c4c6de579a0e6c5da8b"
             },
             "default-branch": true,
             "type": "drupal-theme",
@@ -527,7 +527,7 @@
                 "issues": "https://github.com/connectci-platform/aspTheme/issues",
                 "source": "https://github.com/connectci-platform/aspTheme"
             },
-            "time": "2026-12-04T18:13:40+00:00"
+            "time": "2026-12-09T16:38:41+00:00"
         },
         {
             "name": "connectci/campus-champions-theme",
