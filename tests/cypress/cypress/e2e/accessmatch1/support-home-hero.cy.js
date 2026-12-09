@@ -131,8 +131,37 @@ describe("Support homepage hero", () => {
         body: { response: "Stubbed answer." },
       }).as("query");
 
-      cy.visit("/support-home");
+      // TEMP diagnostics for CI: remove once the test passes there.
+      cy.visit("/support-home", {
+        onBeforeLoad(win) {
+          win.__errs = [];
+          const error = win.console.error;
+          const warn = win.console.warn;
+          win.console.error = (...a) => { win.__errs.push("E " + a.map(String).join(" ").slice(0, 300)); error.apply(win.console, a); };
+          win.console.warn = (...a) => { win.__errs.push("W " + a.map(String).join(" ").slice(0, 300)); warn.apply(win.console, a); };
+          win.addEventListener("error", (e) => win.__errs.push("ERR " + e.message + " " + (e.filename || "")));
+          win.addEventListener("unhandledrejection", (e) => win.__errs.push("REJ " + String(e.reason).slice(0, 300)));
+        },
+      });
       cy.wait("@page");
+      cy.wait(10000);
+      cy.window().then((win) => {
+        const t = win.document.getElementById("qa-bot");
+        const hosts = t ? [...t.querySelectorAll("*")].filter((e) => e.shadowRoot) : [];
+        const root = hosts[0] && hosts[0].shadowRoot;
+        cy.task("log", "DIAG " + JSON.stringify({
+          target: !!t,
+          init: t && t.getAttribute("data-initialized"),
+          children: t && t.children.length,
+          hosts: hosts.length,
+          rootLen: root ? root.innerHTML.length : -1,
+          launcher: root ? !!root.querySelector(".rcb-toggle-button") : null,
+          key: win.drupalSettings && win.drupalSettings.access && win.drupalSettings.access.qaApiKey,
+          header: (win.document.getElementById("header") || {}).childElementCount,
+          scripts: [...win.document.scripts].map((x) => x.src).filter((x) => /headerfooter|homepage-hero/.test(x)),
+          errs: win.__errs,
+        }));
+      });
       cy.get(".homepage-hero__search[data-once~='homepage-hero-ask']").should(
         "exist",
       );
