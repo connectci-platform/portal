@@ -103,41 +103,36 @@ describe("Support homepage hero", () => {
   });
 
   // The floating ACCESS Assistant renders inside a shadow root on #qa-bot.
-  // It only mounts when the page carries the QA bot API key, which CI does not
-  // have, so the test adds a placeholder key to the page's drupalSettings. The
-  // answer is stubbed so the test never queries the live assistant.
+  // It only mounts when drupalSettings carries the QA bot API key, which CI
+  // does not have, so the test gives the page a placeholder key as Drupal
+  // assigns drupalSettings. The answer is stubbed so the test never queries
+  // the live assistant.
   it(
     "Should open the assistant with the typed question as the visitor's message",
     { includeShadowDom: true },
     () => {
       const question = "What is an allocation?";
-      const settingsScript =
-        /(<script type="application\/json" data-drupal-selector="drupal-settings-json">)([\s\S]*?)(<\/script>)/;
 
-      const page = {
-        method: "GET",
-        pathname: "/support-home",
-        query: { "assistant-test": "1" },
-      };
-      cy.intercept(page, (req) => {
-        req.continue((res) => {
-          res.body = res.body.replace(settingsScript, (all, open, json, close) => {
-            const settings = JSON.parse(json);
-            settings.access = { ...settings.access, qaApiKey: "cypress-key" };
-            return open + JSON.stringify(settings) + close;
-          });
-        });
-      }).as("page");
       cy.intercept("POST", /qa-bot-proxy|\/api\/v1\/query|\/access\/chat/, {
         statusCode: 200,
         body: { response: "Stubbed answer." },
       }).as("query");
 
-      // The page is cacheable for hours, and beforeEach has already loaded
-      // it, so the browser would reuse its cached copy and never see the
-      // rewrite. A query string makes this a different page to the cache.
-      cy.visit("/support-home?assistant-test=1");
-      cy.wait("@page");
+      cy.visit("/support-home", {
+        onBeforeLoad(win) {
+          let settings;
+          Object.defineProperty(win, "drupalSettings", {
+            configurable: true,
+            get: () => settings,
+            set: (value) => {
+              settings = value;
+              if (settings && settings.access) {
+                settings.access.qaApiKey = "cypress-key";
+              }
+            },
+          });
+        },
+      });
       cy.window()
         .its("drupalSettings.access.qaApiKey")
         .should("eq", "cypress-key");
