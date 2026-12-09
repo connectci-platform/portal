@@ -386,3 +386,14 @@ ood_software.appverse_unflag:
     _entity_access: 'node.view'
     _csrf_request_header_token: 'TRUE'
     _method: DELETE
+
+ood_software.repo_share:
+  path: '/appverse/repo/{slug}'
+  defaults:
+    _controller: '\Drupal\ood_software\Controller\RepoShareController::view'
+    _title_callback: '\Drupal\ood_software\Controller\RepoShareController::title'
+  requirements:
+    # Public on purpose: link previewers must read the page. The controller
+    # 404s unless a published, viewable repo matches the slug.
+    _access: 'TRUE'
+    slug: '[A-Za-z0-9_\-\.]+'

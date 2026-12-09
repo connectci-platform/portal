@@ -7,6 +7,7 @@ namespace Drupal\Tests\ood_software\Kernel;
 use Drupal\Core\Config\FileStorage;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\node\Entity\Node;
+use Drupal\path_alias\Entity\PathAlias;
 use Drupal\node\NodeInterface;
 use Drupal\taxonomy\Entity\Term;
 use Drupal\taxonomy\Entity\Vocabulary;
@@ -192,10 +193,40 @@ class HubPreprocessTest extends KernelTestBase {
     $this->assertFalse($hub['is_monorepo']);
     $this->assertTrue($hub['is_inferred']);
     $this->assertSame('https://github.com/osc/bc_rstudio', $hub['github_url']);
-    $this->assertStringStartsWith('/appverse/#/repo/', $hub['catalog_url']);
+    // No alias yet, so the share route cannot resolve it: hash catalog URL.
+    $this->assertSame('/appverse#/repo/' . $repo->id(), $hub['catalog_url']);
     $this->assertSame('published', $hub['moderation_state']);
     $this->assertSame('success', $hub['status']['modifier']);
     $this->assertSame('Published', (string) $hub['status']['label']);
+  }
+
+  /**
+   * Drops the alias caches so aliases created mid-test are seen.
+   */
+  private function flushAliasCaches(): void {
+    // Kernel tests have no router rebuild, so seed the roots the prefix list
+    // uses to decide which paths may have aliases.
+    \Drupal::state()->set('router.path_roots', ['node']);
+    \Drupal::service('path_alias.prefix_list')->clear();
+    \Drupal::service('path_alias.manager')->cacheClear();
+  }
+
+  /**
+   * An aliased repo links to the shareable /appverse/repo/<slug> route.
+   */
+  public function testCatalogUrlUsesShareRouteWhenAliased(): void {
+    $repo = $this->makeRepo(['title' => 'Aliased Repo']);
+    PathAlias::create(['path' => '/node/' . $repo->id(), 'alias' => '/repo/aliased-repo'])->save();
+    $app = $this->makeApp($repo, ['title' => 'My App']);
+    PathAlias::create(['path' => '/node/' . $app->id(), 'alias' => '/my-app'])->save();
+    $this->flushAliasCaches();
+
+    $hub = _ood_software_build_hub_row($repo);
+    $this->assertSame('/appverse/repo/aliased-repo', $hub['catalog_url']);
+    $row = _ood_software_build_hub_app($app, FALSE, TRUE, 'aliased-repo', TRUE);
+    $this->assertSame('/appverse/repo/aliased-repo?app=my-app', $row['catalog_url']);
+    $row = _ood_software_build_hub_app($app, FALSE, TRUE, (string) $repo->id(), FALSE);
+    $this->assertSame('/appverse#/repo/' . $repo->id() . '?app=my-app', $row['catalog_url']);
   }
 
   /**

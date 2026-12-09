@@ -630,15 +630,16 @@ describe('Appverse Maintenance Hub', () => {
         cy.assertEmailContent(message, {
           subject: 'Your Repo is published',
           to: CONTRIBUTOR_EMAIL,
-          bodyContains: [COLLECTION_TITLE, '/appverse#/repo/'],
+          bodyContains: [COLLECTION_TITLE, '/appverse/repo/'],
         });
 
         cy.assertEmailLinks(message, [
           {
             label: 'View it in the catalog:',
-            // Url::fromUserInput() drops the slash before the fragment, so
-            // the generated link is /appverse#/repo/<slug>.
-            href: /\/appverse\/?#\/repo\/[^/\s]+$/,
+            // The email links to the shareable route /appverse/repo/<slug>,
+            // which carries Open Graph tags and forwards browsers to the
+            // catalog.
+            href: /\/appverse\/repo\/[^/\s?#]+$/,
           },
         ]);
       });
