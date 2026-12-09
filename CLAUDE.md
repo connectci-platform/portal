@@ -21,8 +21,8 @@ ddev drush uli                # Generate one-time login link
 # Robo tasks (run from project root)
 vendor/bin/robo did                 # Reload DB from last backup
 vendor/bin/robo ddevsetup           # Initial site setup
-vendor/bin/robo gh:pulldb           # Pull latest DB artifact from GitHub
-vendor/bin/robo gh:pullfiles        # Pull latest files artifact from GitHub
+vendor/bin/robo cf:pulldb           # Pull latest DB backup from Cloudflare R2 (alias gh:pulldb)
+vendor/bin/robo cf:pullfiles        # Pull latest files backup from Cloudflare R2 (alias gh:pullfiles)
 vendor/bin/robo snap:create         # Create DB snapshot
 vendor/bin/robo snap:restore        # Restore DB snapshot
 vendor/bin/robo cypress <folder>    # Run Cypress E2E tests on folder: accessmatch1, accessmatch3, campuschampions, coco, crct, kyct, ondemand, accessmatch2, axe, ccmnet, connectci, greatplains, nect, pascience
