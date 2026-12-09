@@ -478,7 +478,7 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/connectci-platform/access.git",
-                "reference": "7748a22e5b55c8909ed31b0941fd4e8ff3536a24"
+                "reference": "cdbcaf57f35c5c878be0493707bea42314b6d088"
             },
             "require": {
                 "firebase/php-jwt": "^6.0 || ^7.0",
@@ -500,7 +500,7 @@
                 "issues": "https://github.com/connectci-platform/access/issues",
                 "source": "https://github.com/connectci-platform/access"
             },
-            "time": "2026-12-09T03:57:59+00:00"
+            "time": "2026-12-09T04:01:07+00:00"
         },
         {
             "name": "connectci/asp-theme",
