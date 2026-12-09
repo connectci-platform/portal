@@ -114,10 +114,12 @@ describe("Support homepage hero", () => {
       const settingsScript =
         /(<script type="application\/json" data-drupal-selector="drupal-settings-json">)([\s\S]*?)(<\/script>)/;
 
-      cy.intercept("GET", "/support-home", (req) => {
-        // A cached page would skip the rewrite below.
-        delete req.headers["if-none-match"];
-        delete req.headers["if-modified-since"];
+      const page = {
+        method: "GET",
+        pathname: "/support-home",
+        query: { "assistant-test": "1" },
+      };
+      cy.intercept(page, (req) => {
         req.continue((res) => {
           res.body = res.body.replace(settingsScript, (all, open, json, close) => {
             const settings = JSON.parse(json);
@@ -131,37 +133,14 @@ describe("Support homepage hero", () => {
         body: { response: "Stubbed answer." },
       }).as("query");
 
-      // TEMP diagnostics for CI: remove once the test passes there.
-      cy.visit("/support-home", {
-        onBeforeLoad(win) {
-          win.__errs = [];
-          const error = win.console.error;
-          const warn = win.console.warn;
-          win.console.error = (...a) => { win.__errs.push("E " + a.map(String).join(" ").slice(0, 300)); error.apply(win.console, a); };
-          win.console.warn = (...a) => { win.__errs.push("W " + a.map(String).join(" ").slice(0, 300)); warn.apply(win.console, a); };
-          win.addEventListener("error", (e) => win.__errs.push("ERR " + e.message + " " + (e.filename || "")));
-          win.addEventListener("unhandledrejection", (e) => win.__errs.push("REJ " + String(e.reason).slice(0, 300)));
-        },
-      });
+      // The page is cacheable for hours, and beforeEach has already loaded
+      // it, so the browser would reuse its cached copy and never see the
+      // rewrite. A query string makes this a different page to the cache.
+      cy.visit("/support-home?assistant-test=1");
       cy.wait("@page");
-      cy.wait(10000);
-      cy.window().then((win) => {
-        const t = win.document.getElementById("qa-bot");
-        const hosts = t ? [...t.querySelectorAll("*")].filter((e) => e.shadowRoot) : [];
-        const root = hosts[0] && hosts[0].shadowRoot;
-        cy.task("log", "DIAG " + JSON.stringify({
-          target: !!t,
-          init: t && t.getAttribute("data-initialized"),
-          children: t && t.children.length,
-          hosts: hosts.length,
-          rootLen: root ? root.innerHTML.length : -1,
-          launcher: root ? !!root.querySelector(".rcb-toggle-button") : null,
-          key: win.drupalSettings && win.drupalSettings.access && win.drupalSettings.access.qaApiKey,
-          header: (win.document.getElementById("header") || {}).childElementCount,
-          scripts: [...win.document.scripts].map((x) => x.src).filter((x) => /headerfooter|homepage-hero/.test(x)),
-          errs: win.__errs,
-        }));
-      });
+      cy.window()
+        .its("drupalSettings.access.qaApiKey")
+        .should("eq", "cypress-key");
       cy.get(".homepage-hero__search[data-once~='homepage-hero-ask']").should(
         "exist",
       );
