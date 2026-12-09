@@ -25,6 +25,7 @@ use Drupal\Component\Utility\UrlHelper;
 use Drupal\Component\Utility\Xss;
 use Drupal\content_moderation\Plugin\views\filter\ModerationStateFilter;
 use Drupal\node\NodeInterface;
+use Drupal\ood_software\Controller\RepoShareController;
 use Drupal\ood_software\Plugin\views\filter\ModerationStateNeedsAttention;
 use Drupal\ood_software\Service\AppverseContributors;
 use Drupal\ood_software\Service\DecisionEmail;
@@ -2001,8 +2002,8 @@ function ood_software_mail(string $key, array &$message, array $params): void {
 
     case 'published':
       // Build the React catalog URL via pathauto alias so the email
-      // lands on /appverse/#/repo/<slug> — same shape the hub
-      // Twig uses for its "View in catalog" link.
+      // lands on /appverse/repo/<slug>, the shareable landing route that
+      // carries Open Graph tags and forwards browsers to the catalog SPA.
       $catalog_link = _ood_software_repo_catalog_url($node);
       $message['subject'] = t('[@site] Your Repo is published: @title', [
         '@site' => $site_name,
@@ -2074,14 +2075,16 @@ function _ood_software_review_link(NodeInterface $repo): TranslatableMarkup {
  * Mirrors the hub preprocess (ood.theme) which builds "View in catalog"
  * links the same way: read the pathauto alias for the node and strip
  * everything up to and including an optional "repo/" prefix to
- * derive the slug, then assemble /appverse/#/repo/<slug>. The
- * production pathauto pattern is /repo/[node:title], so the
- * alias typically looks like /repo/my-repo.
+ * derive the slug, then assemble /appverse/repo/<slug> (the shareable
+ * landing route, see RepoShareController, which has Open Graph tags and
+ * forwards browsers to /appverse#/repo/<slug>). The production pathauto
+ * pattern is /repo/[node:title], so the alias typically looks like
+ * /repo/my-repo.
  *
  * When no alias resolves (newly-created node before pathauto runs,
- * alias disabled, etc.), getAliasByPath returns the input path; the
- * fallback slug is the nid so the URL still resolves to something
- * meaningful inside the catalog (not the canonical /node/<nid>).
+ * alias disabled, etc.), the slug falls back to the nid. The share route
+ * resolves slugs by alias only, so in that case we link straight to the
+ * catalog (/appverse#/repo/<nid>) instead of a share URL that would 404.
  */
 function _ood_software_repo_catalog_url(NodeInterface $node): string {
   $alias = \Drupal::service('path_alias.manager')
@@ -2092,9 +2095,58 @@ function _ood_software_repo_catalog_url(NodeInterface $node): string {
   if ($slug === '') {
     $slug = (string) $node->id();
   }
-  // No slash before the fragment: Url::fromUserInput() used to normalise it
-  // away, and the hub's own links are /appverse#/repo/<slug>.
-  return _ood_software_mail_url('/appverse#/repo/' . $slug);
+  return _ood_software_mail_url(_ood_software_repo_share_path($slug, $alias !== '/node/' . $node->id()));
+}
+
+/**
+ * Builds the shareable catalog path for a Repo slug.
+ *
+ * @param string $slug
+ *   The repo slug (alias without the /repo/ prefix, or the nid).
+ * @param bool $has_alias
+ *   Whether the slug came from an alias. Without one the share route cannot
+ *   resolve it, so the hash catalog URL is returned.
+ * @param string $query
+ *   Optional query string (without "?") to append.
+ */
+function _ood_software_repo_share_path(string $slug, bool $has_alias = TRUE, string $query = ''): string {
+  $slug = rawurlencode($slug);
+  $query = $query !== '' ? '?' . $query : '';
+  return $has_alias
+    ? '/appverse/repo/' . $slug . $query
+    : '/appverse#/repo/' . $slug . $query;
+}
+
+/**
+ * Absolute URL of the default Appverse share image (1200x630 PNG).
+ */
+function _ood_software_share_image_url(): string {
+  $path = \Drupal::service('extension.list.module')->getPath('ood_software') . '/images/appverse-share-1200x630.png';
+  return \Drupal::service('file_url_generator')->generateAbsoluteString($path);
+}
+
+/**
+ * Sets the og:image tags to the default share image.
+ *
+ * @param array<string, mixed> $metatags
+ *   The metatags being altered.
+ */
+function _ood_software_set_default_share_image(array &$metatags): void {
+  $metatags['og_image'] = _ood_software_share_image_url();
+  $metatags['og_image_width'] = '1200';
+  $metatags['og_image_height'] = '630';
+  $metatags['og_image_type'] = 'image/png';
+}
+
+/**
+ * Plain-text description for a Repo's share metadata.
+ */
+function _ood_software_repo_share_description(NodeInterface $repo): string {
+  $text = '';
+  if ($repo->hasField('field_repo_description') && !$repo->get('field_repo_description')->isEmpty()) {
+    $text = trim(preg_replace('/\s+/', ' ', Html::decodeEntities(strip_tags((string) $repo->get('field_repo_description')->value))));
+  }
+  return $text !== '' ? $text : 'Enhance your Open OnDemand installation with apps from the community';
 }
 
 /**
@@ -2104,6 +2156,32 @@ function _ood_software_repo_catalog_url(NodeInterface $node): string {
  * @param array<string, mixed> $context
  */
 function ood_software_metatags_alter(array &$metatags, array &$context): void {
+  // The repo share landing page has no route entity, so metatag applies
+  // the global defaults; override them with the repo's details.
+  if (\Drupal::routeMatch()->getRouteName() === 'ood_software.repo_share') {
+    $request = \Drupal::requestStack()->getCurrentRequest();
+    $repo = $request?->attributes->get(RepoShareController::REQUEST_ATTRIBUTE);
+    $slug = \Drupal::routeMatch()->getParameter('slug');
+    // On a dynamic_page_cache hit the controller does not run, but page
+    // attachments (and so metatags) are still built: resolve the repo here.
+    if (!$repo instanceof NodeInterface && is_string($slug)) {
+      $repo = \Drupal::classResolver(RepoShareController::class)->resolveRepo($slug);
+    }
+    if ($repo instanceof NodeInterface && is_string($slug)) {
+      $url = Url::fromRoute('ood_software.repo_share', ['slug' => $slug], ['absolute' => TRUE])->toString();
+      $title = $repo->label() . ' | Appverse';
+      $description = _ood_software_repo_share_description($repo);
+      $metatags['title'] = $title . ' | ' . \Drupal::config('system.site')->get('name');
+      $metatags['og_title'] = $title;
+      $metatags['description'] = $description;
+      $metatags['og_description'] = $description;
+      $metatags['og_url'] = $url;
+      $metatags['canonical_url'] = $url;
+      $metatags['og_type'] = 'website';
+      _ood_software_set_default_share_image($metatags);
+    }
+    return;
+  }
   if (!isset($context['entity']) || !$context['entity'] instanceof NodeInterface) {
     return;
   }
@@ -2122,6 +2200,9 @@ function ood_software_metatags_alter(array &$metatags, array &$context): void {
 
   if ($logo_url) {
     $metatags['og_image'] = $logo_url;
+  }
+  else {
+    _ood_software_set_default_share_image($metatags);
   }
 }
 
@@ -2898,6 +2979,8 @@ function _ood_software_build_hub_row(\Drupal\node\NodeInterface $repo): array {
   $aliasManager = \Drupal::service('path_alias.manager');
   $repoAlias = $aliasManager->getAliasByPath('/node/' . $repo->id());
   $repoSlug = ltrim(preg_replace('#^.*/(repo/)?#', '', $repoAlias), '/');
+  // getAliasByPath() returns the system path when no alias exists.
+  $repoHasAlias = $repoAlias !== '/node/' . $repo->id() && $repoSlug !== '';
   if ($repoSlug === '') {
     $repoSlug = (string) $repo->id();
   }
@@ -2911,7 +2994,7 @@ function _ood_software_build_hub_row(\Drupal\node\NodeInterface $repo): array {
   $apps = [];
   if ($appCount > 1) {
     foreach ($memberApps as $app) {
-      $apps[] = _ood_software_build_hub_app($app, $isInferred, $repo->isPublished(), (string) $repoSlug);
+      $apps[] = _ood_software_build_hub_app($app, $isInferred, $repo->isPublished(), (string) $repoSlug, $repoHasAlias);
     }
   }
 
@@ -2922,7 +3005,7 @@ function _ood_software_build_hub_row(\Drupal\node\NodeInterface $repo): array {
   if ($appCount === 1) {
     $only = reset($memberApps);
     if ($only instanceof \Drupal\node\NodeInterface) {
-      $built = _ood_software_build_hub_app($only, $isInferred, $repo->isPublished(), (string) $repoSlug);
+      $built = _ood_software_build_hub_app($only, $isInferred, $repo->isPublished(), (string) $repoSlug, $repoHasAlias);
       $singleAppTags = $built['tags'] ?? NULL;
     }
   }
@@ -3029,7 +3112,7 @@ function _ood_software_build_hub_row(\Drupal\node\NodeInterface $repo): array {
     'repo_id' => (int) $repo->id(),
     'title' => $repo->label(),
     'label' => $appCount > 1 ? t('Monorepo') : t('Repo'),
-    'catalog_url' => '/appverse/#/repo/' . $repoSlug,
+    'catalog_url' => _ood_software_repo_share_path($repoSlug, $repoHasAlias),
     'github_url' => $githubUrl,
     'is_inferred' => $shape === 'inferred',
     'is_monorepo' => $appCount > 1,
@@ -3081,10 +3164,13 @@ function _ood_software_build_hub_row(\Drupal\node\NodeInterface $repo): array {
  *   Whether the parent repo is published (drives the per-app status label).
  * @param string $repoSlug
  *   Parent repo slug for the app's catalog deep-link.
+ * @param bool $repoHasAlias
+ *   Whether the slug came from a path alias (the share route resolves
+ *   aliases only; otherwise the hash catalog URL is used).
  *
  * @return array<string, mixed>
  */
-function _ood_software_build_hub_app(\Drupal\node\NodeInterface $app, bool $parentInferred, bool $repoPublished, string $repoSlug): array {
+function _ood_software_build_hub_app(\Drupal\node\NodeInterface $app, bool $parentInferred, bool $repoPublished, string $repoSlug, bool $repoHasAlias = TRUE): array {
   $aliasManager = \Drupal::service('path_alias.manager');
   $appAlias = $aliasManager->getAliasByPath('/node/' . $app->id());
   $appSlug = ltrim(preg_replace('#^.*/#', '', $appAlias), '/');
@@ -3152,7 +3238,7 @@ function _ood_software_build_hub_app(\Drupal\node\NodeInterface $app, bool $pare
   return [
     'app_id' => (int) $app->id(),
     'title' => $app->label(),
-    'catalog_url' => '/appverse/#/repo/' . $repoSlug . '?app=' . $appSlug,
+    'catalog_url' => _ood_software_repo_share_path($repoSlug, $repoHasAlias, 'app=' . rawurlencode($appSlug)),
     'subpath' => $app->get('field_appverse_app_subpath')->value ?? '',
     'software' => $software ? $software->label() : NULL,
     'published' => $app->isPublished(),
