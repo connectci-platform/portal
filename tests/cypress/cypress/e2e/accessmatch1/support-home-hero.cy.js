@@ -137,15 +137,20 @@ describe("Support homepage hero", () => {
         "exist",
       );
 
+      // A selector cannot reach across the shadow boundary in one step, so
+      // start from the host and find inside it.
+      const inBot = (selector, options) =>
+        cy.get("#qa-bot").find(selector, options);
+
       // The widget loads from a CDN after the page; wait for its launcher.
-      cy.get("#qa-bot .rcb-toggle-button", { timeout: 30000 }).should("exist");
-      cy.get("#qa-bot .rcb-window-open").should("not.exist");
+      inBot(".rcb-toggle-button", { timeout: 30000 }).should("exist");
+      inBot(".rcb-window-open").should("not.exist");
 
       cy.get(".homepage-hero__search input[name='q']").type(question);
       cy.get(".homepage-hero__search button[type='submit']").click();
 
-      cy.get("#qa-bot .rcb-window-open", { timeout: 10000 }).should("exist");
-      cy.get("#qa-bot .rcb-user-message")
+      inBot(".rcb-window-open", { timeout: 10000 }).should("exist");
+      inBot(".rcb-user-message")
         .should("have.length", 1)
         .and("contain.text", question);
       cy.get("@query.all").should("have.length", 1);
