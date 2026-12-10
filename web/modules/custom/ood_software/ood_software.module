@@ -1446,6 +1446,16 @@ function ood_software_entity_field_access(string $operation, FieldDefinitionInte
     && $field_definition->getTargetEntityTypeId() === 'node'
     && !$account->hasPermission('administer appverse content')
   ) {
+    // The repo's assigned reviewer reads the reports too (D8-3095); with no
+    // entity to ask about, the permission alone decides.
+    $entity = $items?->getEntity();
+    if ($entity instanceof NodeInterface) {
+      $review = \Drupal::service('ood_software.review_assignment')->canReview($account, $entity);
+      if ($review->isAllowed()) {
+        return $review;
+      }
+      return AccessResult::forbidden('A review\'s report files are for reviewers.')->cachePerPermissions()->addCacheContexts(['user'])->addCacheableDependency($entity)->addCacheableDependency($review);
+    }
     return AccessResult::forbidden('A review\'s report files are for reviewers.')->cachePerPermissions();
   }
   if ($operation !== 'edit' || $field_definition->getName() !== 'moderation_state' || $items === NULL) {
@@ -1506,6 +1516,12 @@ function ood_software_node_access(NodeInterface $node, string $operation, Accoun
         if (in_array('appverse_pm', $account->getRoles(), TRUE)) {
           return $access->orIf(AccessResult::allowed());
         }
+        // The repo's assigned reviewer (D8-3095).
+        $reviewer = \Drupal::service('ood_software.review_assignment')->canReview($account, $node);
+        $access->addCacheableDependency($reviewer);
+        if ($reviewer->isAllowed()) {
+          return $access->orIf(AccessResult::allowed());
+        }
         $access->addCacheContexts(['user']);
         if ($repo instanceof NodeInterface && $account->isAuthenticated() && (int) $repo->getOwnerId() === (int) $account->id()) {
           return $access->orIf(AccessResult::allowed());
@@ -1517,6 +1533,21 @@ function ood_software_node_access(NodeInterface $node, string $operation, Accoun
   }
   if (in_array('appverse_pm', $account->getRoles(), TRUE)) {
     return $access->orIf(AccessResult::allowed());
+  }
+  // The repo's assigned reviewer reads its unpublished repo and reviews, and
+  // its unpublished apps (D8-3095). The owner never does: canReview() denies.
+  $assignment = \Drupal::service('ood_software.review_assignment');
+  $gate = $node;
+  if ($node->bundle() === 'appverse_app') {
+    $appRepo = $node->hasField('field_appverse_repo') ? $node->get('field_appverse_repo')->entity : NULL;
+    $gate = $appRepo instanceof NodeInterface ? $appRepo : NULL;
+  }
+  if ($gate instanceof NodeInterface) {
+    $reviewer = $assignment->canReview($account, $gate);
+    $access->addCacheableDependency($reviewer);
+    if ($reviewer->isAllowed()) {
+      return $access->orIf(AccessResult::allowed());
+    }
   }
   // An unpublished review: reviewers (above), and the repo's owner once its
   // report has landed (reviewed_at) or a decision has been sent

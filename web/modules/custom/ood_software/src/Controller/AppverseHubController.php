@@ -13,6 +13,7 @@ use Drupal\Core\Controller\ControllerBase;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\Url;
 use Drupal\Core\Access\AccessResult;
+use Drupal\Core\Access\AccessResultInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\RequestStack;
@@ -569,7 +570,7 @@ final class AppverseHubController extends ControllerBase {
         : $this->t('You are now assigned to @title.', ['@title' => $node->label()]));
     }
     else {
-      $this->messenger()->addError($this->t('You cannot be assigned: only Appverse reviewers can.'));
+      $this->messenger()->addError($this->t('You cannot be assigned: you must be an active user who does not own this repo.'));
     }
     return $this->redirectToHub();
   }
@@ -589,9 +590,9 @@ final class AppverseHubController extends ControllerBase {
     $current = $this->reviewAssignment->assignee($node);
     $currentUid = $current ? (int) $current->id() : NULL;
 
-    if ($uid !== NULL && !isset($this->reviewAssignment->reviewers()[$uid])) {
+    if ($uid !== NULL && !$this->reviewAssignment->canBeAssigned($uid, $node)) {
       $result = 'refused';
-      $message = (string) $this->t('That person cannot be assigned: only Appverse reviewers can.');
+      $message = (string) $this->t('That person cannot be assigned: they must be an active user who does not own this repo.');
     }
     elseif ($uid === $currentUid) {
       $result = 'unchanged';
@@ -611,7 +612,7 @@ final class AppverseHubController extends ControllerBase {
     }
     else {
       $result = 'refused';
-      $message = (string) $this->t('That person cannot be assigned: only Appverse reviewers can.');
+      $message = (string) $this->t('That person cannot be assigned: they must be an active user who does not own this repo.');
     }
 
     if (in_array('application/json', $request->getAcceptableContentTypes(), TRUE)) {
@@ -793,9 +794,33 @@ final class AppverseHubController extends ControllerBase {
   }
 
   /**
-   * Access callback for the review-status endpoint: reviewers, repos only.
+   * Access to a review's decision, publish and recheck routes.
+   *
+   * Reviewers and the repo's assigned reviewer (D8-3095).
    */
-  public function reviewerRepoAccess(AccountInterface $account, NodeInterface $node): AccessResult {
+  public function reviewAccess(AccountInterface $account, NodeInterface $node): AccessResultInterface {
+    if ($node->bundle() !== 'appverse_review') {
+      return AccessResult::forbidden('Not a review.')->addCacheableDependency($node);
+    }
+    return $this->reviewAssignment->canReview($account, $node);
+  }
+
+  /**
+   * Access callback for the review-status and run-review endpoints.
+   *
+   * Reviewers and the repo's assigned reviewer, repos only (D8-3095).
+   */
+  public function reviewerRepoAccess(AccountInterface $account, NodeInterface $node): AccessResultInterface {
+    if ($node->bundle() !== 'appverse_repo') {
+      return AccessResult::forbidden('Not a repo.')->addCacheableDependency($node);
+    }
+    return $this->reviewAssignment->canReview($account, $node);
+  }
+
+  /**
+   * Access callback for changing a repo's reviewer: admins, repos only.
+   */
+  public function assignerRepoAccess(AccountInterface $account, NodeInterface $node): AccessResult {
     if ($node->bundle() !== 'appverse_repo') {
       return AccessResult::forbidden('Not a repo.')->addCacheableDependency($node);
     }
