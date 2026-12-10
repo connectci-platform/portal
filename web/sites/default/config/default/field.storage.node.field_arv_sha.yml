@@ -9,7 +9,7 @@ field_name: field_arv_sha
 entity_type: node
 type: string
 settings:
-  max_length: 40
+  max_length: 64
   case_sensitive: true
   is_ascii: true
 module: core
