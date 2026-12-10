@@ -117,6 +117,9 @@ class PendingReviewTest extends KernelTestBase {
 
     \Drupal::moduleHandler()->loadInclude('ood_software', 'module');
     $this->importViewConfigRaw('views.view.my_appverse');
+    // Build the router now. Otherwise the first node save builds it, and
+    // building views routes then needs entity.node.canonical mid-save.
+    \Drupal::service('router.builder')->rebuild();
 
     // Burn uid 1. Drupal's uid-1 superuser bypasses every permission check, so
     // any admin user created in a test would falsely satisfy

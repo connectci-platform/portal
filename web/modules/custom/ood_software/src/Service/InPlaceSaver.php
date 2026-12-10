@@ -3,7 +3,6 @@
 namespace Drupal\ood_software\Service;
 
 use Drupal\Core\Entity\EntityTypeManagerInterface;
-use Drupal\Core\Entity\RevisionableStorageInterface;
 use Drupal\node\NodeInterface;
 
 /**
@@ -142,11 +141,7 @@ class InPlaceSaver {
     if ($node->isNew() || !$node->hasField('moderation_state')) {
       return NULL;
     }
-    $storage = $this->entityTypeManager->getStorage('node');
-    if (!$storage instanceof RevisionableStorageInterface) {
-      return NULL;
-    }
-    $latest = $storage->getLatestRevisionId($node->id());
+    $latest = $this->entityTypeManager->getStorage('node')->getLatestRevisionId($node->id());
     return $latest && (int) $latest !== (int) $node->getRevisionId() ? (int) $latest : NULL;
   }
 
@@ -157,7 +152,7 @@ class InPlaceSaver {
    *   Field values keyed by field name.
    */
   protected function changedValues(NodeInterface $node): array {
-    $source = $this->entityTypeManager->getStorage('node')->loadRevision($node->getLoadedRevisionId());
+    $source = $this->storedSource($node);
     if (!$source instanceof NodeInterface) {
       return [];
     }
@@ -171,6 +166,21 @@ class InPlaceSaver {
   }
 
   /**
+   * The stored copy of the revision the node was loaded from.
+   *
+   * Read past the static revision cache: loadRevision() can return the very
+   * object the caller is changing, which would compare equal to itself.
+   */
+  protected function storedSource(NodeInterface $node): ?NodeInterface {
+    $loaded = $node->getLoadedRevisionId();
+    if (!$loaded) {
+      return NULL;
+    }
+    $source = $this->entityTypeManager->getStorage('node')->loadRevisionUnchanged($loaded);
+    return $source instanceof NodeInterface ? $source : NULL;
+  }
+
+  /**
    * Whether the node is new or its moderation state differs from its source.
    *
    * Compares with the revision the node was loaded from, not $node->original,
@@ -180,8 +190,7 @@ class InPlaceSaver {
     if ($node->isNew()) {
       return TRUE;
     }
-    $loaded = $node->getLoadedRevisionId();
-    $source = $loaded ? $this->entityTypeManager->getStorage('node')->loadRevision($loaded) : NULL;
+    $source = $this->storedSource($node);
     if (!$source instanceof NodeInterface) {
       return TRUE;
     }
