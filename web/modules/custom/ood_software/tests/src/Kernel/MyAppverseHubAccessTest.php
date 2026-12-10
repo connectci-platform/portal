@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\ood_software\Kernel;
 
+use Drupal\Core\Access\AccessResultInterface;
+use Drupal\Core\Cache\CacheableDependencyInterface;
 use Drupal\Core\Config\FileStorage;
 use Drupal\Core\Routing\RouteMatch;
 use Drupal\Core\Session\AccountInterface;
@@ -11,7 +13,6 @@ use Drupal\Core\Session\AnonymousUserSession;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\Tests\ood_software\Kernel\Traits\ProdConfigTrait;
 use Drupal\Tests\user\Traits\UserCreationTrait;
-use Symfony\Component\Routing\Route;
 
 /**
  * Covers who may load a user's My Appverse hub (view.my_appverse.page_user).
@@ -101,7 +102,6 @@ class MyAppverseHubAccessTest extends KernelTestBase {
    */
   public function testRouteExists(): void {
     $route = \Drupal::service('router.route_provider')->getRouteByName('view.my_appverse.page_user');
-    $this->assertInstanceOf(Route::class, $route);
     $this->assertSame('/user/{user}/my-appverse', $route->getPath());
   }
 
@@ -132,6 +132,38 @@ class MyAppverseHubAccessTest extends KernelTestBase {
   }
 
   /**
+   * Returns the access result for an account loading the given user's hub.
+   */
+  private function hubAccessResult(AccountInterface $account, int $hubUid): AccessResultInterface {
+    return \Drupal::service('access_manager')->checkNamedRoute(
+      'view.my_appverse.page_user',
+      ['user' => $hubUid],
+      $account,
+      TRUE,
+    );
+  }
+
+  /**
+   * The non-admin access result varies per user, so it must carry "user".
+   *
+   * Guards MyAppverseHubAccessCheck::access(), which relies on cachePerUser().
+   */
+  public function testNonAdminAccessResultVariesPerUser(): void {
+    $owner = $this->createUser(['access content']);
+    $viewer = $this->createUser(['access content']);
+
+    $other = $this->hubAccessResult($viewer, (int) $owner->id());
+    $this->assertFalse($other->isAllowed());
+    $this->assertInstanceOf(CacheableDependencyInterface::class, $other);
+    $this->assertContains('user', $other->getCacheContexts());
+
+    $own = $this->hubAccessResult($viewer, (int) $viewer->id());
+    $this->assertTrue($own->isAllowed());
+    $this->assertInstanceOf(CacheableDependencyInterface::class, $own);
+    $this->assertContains('user', $own->getCacheContexts());
+  }
+
+  /**
    * An anonymous visitor may not load any hub.
    */
   public function testAnonymousCannotLoadHub(): void {
@@ -154,6 +186,9 @@ class MyAppverseHubAccessTest extends KernelTestBase {
 
   /**
    * Values that numeric-looking checks accept but are not uids.
+   *
+   * @return array<string, array{string}>
+   *   Each case's uid string.
    */
   public static function nonDigitUidProvider(): array {
     return [

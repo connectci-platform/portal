@@ -567,7 +567,9 @@ function _ood_software_live_update_validate(array &$form, FormStateInterface $fo
   $latestId = $storage->getLatestRevisionId($node->id());
   $latest = $latestId ? $storage->loadRevision($latestId) : NULL;
   if ($latest instanceof NodeInterface && _ood_software_live_update_held_back($latest)) {
-    $form_state->setErrorByName('moderation_state', t('This item is live. To take it out of the catalog use Unpublish; to keep working, re-submit it for review.'));
+    $form_state->setErrorByName('moderation_state', ($latest->get('moderation_state')->value ?? '') === 'needs_adjustment'
+      ? t('This item is live. To take it out of the catalog use Unpublish; to keep working, save it in Needs adjustment, or re-submit it for review.')
+      : t('This item is live. To take it out of the catalog use Unpublish; to keep working, re-submit it for review.'));
   }
 }
 /**
@@ -1612,6 +1614,32 @@ function ood_software_node_presave(NodeInterface $node): void {
     && $node->hasField('field_domain_access')
     && $node->get('field_domain_access')->isEmpty()) {
     $node->set('field_domain_access', [SiteTools::DOMAIN_OPENONDEMAND]);
+  }
+  _ood_software_carry_reviewer_note($node);
+}
+
+/**
+ * Keeps a reviewer's note when the author saves in needs_adjustment again.
+ *
+ * The hub card and the changes-requested email read the newest revision's log
+ * as the reviewer's note. The keep_adjusting save (needs_adjustment to
+ * needs_adjustment) is a new revision by the author with no log, which would
+ * blank the note. An empty log is filled from the revision it replaces; a log
+ * that was written (a reviewer asking again) is left as it is (D8-2882).
+ */
+function _ood_software_carry_reviewer_note(NodeInterface $node): void {
+  if ($node->isNew() || !$node->isNewRevision() || !$node->hasField('moderation_state')
+    || ($node->get('moderation_state')->value ?? '') !== 'needs_adjustment'
+    || !in_array($node->bundle(), ['appverse_repo', 'appverse_app'], TRUE)
+    || trim((string) $node->getRevisionLogMessage()) !== '') {
+    return;
+  }
+  $storage = \Drupal::entityTypeManager()->getStorage('node');
+  $latestId = $storage->getLatestRevisionId($node->id());
+  $latest = $latestId ? $storage->loadRevision($latestId) : NULL;
+  if ($latest instanceof NodeInterface && $latest->hasField('moderation_state')
+    && ($latest->get('moderation_state')->value ?? '') === 'needs_adjustment') {
+    $node->setRevisionLogMessage($latest->getRevisionLogMessage());
   }
 }
 
@@ -3192,11 +3220,12 @@ function _ood_software_hub_repo_actions(\Drupal\node\NodeInterface $repo, bool $
   if ($published) {
     $actions['unpublish'] = _ood_software_hub_confirm_link('appverse/repo/' . $id . '/unpublish/confirm', t('Unpublish…'), 'bi-slash-circle', '', $inMenu);
   }
-  // Request changes maps to the request_adjustment transition, which the
-  // appverse_editorial workflow permits from published, ready_for_review, and
-  // needs_adjustment. Include published so an admin can pull a live Collection
-  // back for fixes (AppverseHubRequestChangesForm cascade-unpublishes its
-  // member apps in that case).
+  // Request changes (AppverseHubRequestChangesForm) puts the repo's newest
+  // revision in needs_adjustment with the reviewer's comment. needs_adjustment
+  // is not a default-revision state, so on a live repo the request lands on a
+  // forward revision: the repo and its member apps stay published, and the
+  // contributor gets their pending edits back with the comment. Taking a live
+  // repo out of the catalog is Unpublish, not this action (D8-2882).
   if ($isAdmin && !$hasReview && in_array($state, ['published', 'ready_for_review', 'needs_adjustment'], TRUE)) {
     $actions['request_changes'] = ['url' => '/appverse/repo/' . $id . '/request-changes?destination=' . $dest];
   }
@@ -3599,8 +3628,7 @@ function ood_software_views_data_alter(array &$data): void {
   // Core's moderation state filter plus the "Needs attention" option Manage
   // Repos defaults to (D8-2931), as its own entry rather than a swap of
   // core's, so no other view's filter changes plugin or gains a dependency on
-  // this module. Its selected states also match a pending revision (D8-2882;
-  // the PendingAwareModerationState filter plugin it extends).
+  // this module.
   if (isset($data['node_field_data']['moderation_state']['filter'])) {
     $data['node_field_data']['ood_moderation_state'] = [
       'title' => t('Moderation state (with Needs attention)'),

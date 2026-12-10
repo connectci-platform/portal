@@ -80,6 +80,12 @@ type_settings:
         - published
       to: declined
       weight: 8
+    keep_adjusting:
+      label: 'Save, keep in Needs adjustment'
+      from:
+        - needs_adjustment
+      to: needs_adjustment
+      weight: 10
     publish:
       label: Publish
       from:

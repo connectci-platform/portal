@@ -8,7 +8,6 @@ use Drupal\Core\Config\FileStorage;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\node\Entity\Node;
 use Drupal\node\NodeInterface;
-use Drupal\ood_software\Plugin\views\filter\PendingAwareModerationState;
 use Drupal\Tests\ood_software\Kernel\Traits\ProdConfigTrait;
 use Drupal\Tests\user\Traits\UserCreationTrait;
 use Drupal\views\ResultRow;
@@ -228,8 +227,6 @@ class ManageReposFilterDefaultsTest extends KernelTestBase {
     $this->assertFalse($moderationFilter->broken(), 'moderation_state filter must resolve to a real handler, not "broken".');
     $this->assertSame('node_field_data', $moderationFilter->table);
     $this->assertSame('ood_software_moderation_state', $moderationFilter->getPluginId());
-    // Selected states also match a pending revision (D8-2882).
-    $this->assertInstanceOf(PendingAwareModerationState::class, $moderationFilter);
     $this->assertSame(['needs_attention' => 'needs_attention'], $moderationFilter->value, 'Needs attention is the default.');
     $this->assertTrue((bool) $moderationFilter->options['needs_attention']);
     // Core's moderation_state filter is left alone, so other views keep their
