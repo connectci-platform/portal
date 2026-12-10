@@ -115,3 +115,30 @@ When an item is resolved, delete it from this file.
   `composer patches-repatch`, then run the accessmatch3 `x-api` Cypress specs.
 - **Last checked:** 2026-12-08 — upstream issue #3599429 now exists (opened 2026-12-04,
   still open, no fix); latest release is 1.2.0. Not triggered.
+
+## access_misc Ban → Advanced Ban migration code — remove once it has run on live
+
+- **Current:** D8-3169 replaced core Ban with Advanced Ban. To carry the newest 700
+  banned IPs across, the `access` repo's `access_misc` module carries one-time migration
+  code: `access_misc_update_10046()` (`access_misc.install`) saves the IPs to state key
+  `access_misc.advban_migration_ips`; `access_misc_modules_installed()`
+  (`access_misc.module`) restores them when `advban` is installed, with
+  `access_misc_deploy_advban_migration()` (`access_misc.deploy.php`) as a fallback. The
+  shared logic is `src/AdvbanMigration.php`, tested by
+  `tests/src/Kernel/AdvbanMigrationTest.php` and
+  `tests/src/Kernel/AdvbanDeferredMigrationTest.php`.
+- **Trigger:** on live, `advban` is installed, `ban` is uninstalled, the state key is
+  gone (the IPs were restored), and update 10046 and the deploy hook are recorded as run.
+- **Check:** `terminus drush accessmatch.live -- php:eval "var_dump(\Drupal::moduleHandler()->moduleExists('advban'), \Drupal::moduleHandler()->moduleExists('ban'), \Drupal::state()->get('access_misc.advban_migration_ips'), \Drupal::service('update.update_hook_registry')->getInstalledVersion('access_misc'), in_array('access_misc_deploy_advban_migration', \Drupal::keyValue('deploy_hook')->get('existing_updates', []), TRUE));"`.
+  Expect `true`, `false`, `NULL`, `>= 10046`, `true`. Also confirm `advban_ip` has
+  rows with reason "Migrated from Ban".
+- **Action:** in the `access` repo, delete `src/AdvbanMigration.php`,
+  `access_misc_modules_installed()` and the `AdvbanMigration` import in
+  `access_misc.module`, `access_misc_deploy_advban_migration()` and its `AdvbanMigration` import in
+  `access_misc.deploy.php` (a deploy hook that has run can be removed), and
+  `AdvbanMigrationTest.php` / `AdvbanDeferredMigrationTest.php`. Keep
+  `access_misc_update_10046()` but reduce it to an empty no-op, so the update
+  numbering stays intact. Keep `AdvbanProviderExpiryTest.php`, which tests ongoing
+  behavior.
+- **Last checked:** 2026-12-10 — added; D8-3169 not yet deployed to live. Not
+  triggered.
