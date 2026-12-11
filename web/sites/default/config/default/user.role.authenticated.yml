@@ -153,6 +153,7 @@ permissions:
   - 'unflag upvote'
   - 'use appverse_editorial transition archived_draft'
   - 'use appverse_editorial transition create_new_draft'
+  - 'use appverse_editorial transition keep_adjusting'
   - 'use appverse_editorial transition review_to_review'
   - 'use appverse_editorial transition send_for_review'
   - 'use appverse_editorial transition unpublish'

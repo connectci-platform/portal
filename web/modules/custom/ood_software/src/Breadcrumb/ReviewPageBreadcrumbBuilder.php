@@ -15,6 +15,7 @@ use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\Core\Url;
 use Drupal\node\NodeInterface;
 use Drupal\ood_software\Form\ReviewPageForm;
+use Drupal\ood_software\Service\ReviewAssignment;
 use Symfony\Component\HttpFoundation\RequestStack;
 
 /**
@@ -33,6 +34,9 @@ class ReviewPageBreadcrumbBuilder implements BreadcrumbBuilderInterface {
     protected EntityTypeManagerInterface $entityTypeManager,
     protected RequestStack $requestStack,
     protected ?BreadcrumbBuilderInterface $publicBuilder = NULL,
+    // The assigned reviewer counts as a reviewer (D8-3095); optional so callers
+    // built without it keep the permission-only rule.
+    protected ?ReviewAssignment $reviewAssignment = NULL,
   ) {}
 
   /**
@@ -55,7 +59,9 @@ class ReviewPageBreadcrumbBuilder implements BreadcrumbBuilderInterface {
     $repo = $repo instanceof NodeInterface ? $repo : NULL;
 
     // The same mode rule as ReviewPageForm::buildForm().
-    $isReviewer = $this->currentUser->hasPermission(ReviewPageForm::REVIEWER_PERMISSION);
+    $isReviewer = $this->currentUser->hasPermission(ReviewPageForm::REVIEWER_PERMISSION)
+      || ($this->reviewAssignment !== NULL && $review instanceof NodeInterface
+        && $this->reviewAssignment->canReview($this->currentUser, $review)->isAllowed());
     $isContributor = $repo !== NULL
       && $this->currentUser->isAuthenticated()
       && (int) $repo->getOwnerId() === (int) $this->currentUser->id();

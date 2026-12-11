@@ -116,7 +116,7 @@ ood_software.review_rerun_confirm:
       node:
         type: entity:node
   requirements:
-    _custom_access: '\Drupal\ood_software\Controller\AppverseHubController::adminOnlyAccess'
+    _custom_access: '\Drupal\ood_software\Controller\AppverseHubController::reviewAccess'
     node: \d+
 
 ood_software.review_page:
@@ -170,7 +170,7 @@ ood_software.repo_assign:
       node:
         type: entity:node
   requirements:
-    _custom_access: '\Drupal\ood_software\Controller\AppverseHubController::reviewerRepoAccess'
+    _custom_access: '\Drupal\ood_software\Controller\AppverseHubController::assignerRepoAccess'
     _csrf_token: 'TRUE'
     _method: POST
 
@@ -185,7 +185,7 @@ ood_software.repo_run_review:
       node:
         type: entity:node
   requirements:
-    _custom_access: '\Drupal\ood_software\Controller\AppverseHubController::adminOnlyAccess'
+    _custom_access: '\Drupal\ood_software\Controller\AppverseHubController::reviewerRepoAccess'
     _csrf_token: 'TRUE'
     _method: POST
 
@@ -326,7 +326,7 @@ ood_software.review_decision:
       node:
         type: entity:node
   requirements:
-    _permission: 'administer appverse content'
+    _custom_access: '\Drupal\ood_software\Controller\AppverseHubController::reviewAccess'
     node: \d+
 ood_software.review_publish:
   path: '/appverse/review/{node}/publish'
@@ -338,7 +338,7 @@ ood_software.review_publish:
       node:
         type: entity:node
   requirements:
-    _permission: 'administer appverse content'
+    _custom_access: '\Drupal\ood_software\Controller\AppverseHubController::reviewAccess'
     node: \d+
 
 ood_software.appverse_flags:

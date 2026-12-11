@@ -143,29 +143,32 @@ class ReviewerEmailsTest extends KernelTestBase {
   }
 
   /**
-   * A blocked assignee, or one who is no longer a reviewer, does not own the
-   * repo: its emails go to the reviewers as if nobody were assigned.
+   * A blocked assignee, or the repo's own owner, does not own the repo: its
+   * emails go to the reviewers as if nobody were assigned.
+   *
+   * Any active user can be assigned now, so a role is not required (D8-3095).
    */
   public function testAssigneeWhoCannotReviewFallsBackToReviewers(): void {
     $blocked = $this->makeUser('blocked', TRUE);
     $blocked->block()->save();
-    $former = $this->makeUser('former', FALSE);
-    // Administrators also hold the reviewer permission, but only a reviewer
-    // can be assigned, so only a reviewer owns the repo.
-    Role::create(['id' => 'administrator', 'label' => 'Administrator'])
-      ->grantPermission('administer appverse content')->save();
-    $admin = $this->makeUser('siteadmin', FALSE);
-    $admin->addRole('administrator');
-    $admin->save();
-    foreach ([$blocked, $former, $admin] as $assignee) {
+    foreach ([$blocked, $this->owner] as $assignee) {
       \Drupal::state()->set('system.test_mail_collector', []);
       $repo = $this->makeRepo('ready_for_review', ['field_repo_assigned_reviewer' => $assignee->id()]);
       $this->notifier()->notifyTransition($repo, 'needs_adjustment');
-      // The fallback is every reviewer who wants the emails, which includes
-      // the administrator: they hold the permission, they just do not own.
-      $this->assertSame(['alice@example.com', 'siteadmin@example.com'], $this->recipients('resubmitted'), $assignee->getAccountName());
+      $this->assertSame(['alice@example.com'], $this->recipients('resubmitted'), $assignee->getAccountName());
       $this->assertStringNotContainsString('assigned reviewer', $this->mailBody('resubmitted'), $assignee->getAccountName());
     }
+  }
+
+  /**
+   * An active assignee without the reviewer role or permission owns the repo's
+   * emails (D8-3095).
+   */
+  public function testAssigneeWithoutRoleOwnsTheEmails(): void {
+    $former = $this->makeUser('former', FALSE);
+    $repo = $this->makeRepo('ready_for_review', ['field_repo_assigned_reviewer' => $former->id()]);
+    $this->notifier()->notifyTransition($repo, 'needs_adjustment');
+    $this->assertSame(['former@example.com'], $this->recipients('resubmitted'));
   }
 
   /**
@@ -229,13 +232,14 @@ class ReviewerEmailsTest extends KernelTestBase {
   }
 
   /**
-   * A failure skips an assignee who is no longer a reviewer.
+   * A failure also reaches an active assignee without the reviewer role
+   * (D8-3095).
    */
-  public function testRunFailedSkipsAFormerReviewerAssignee(): void {
+  public function testRunFailedReachesAnAssigneeWithoutTheRole(): void {
     $former = $this->makeUser('former', FALSE);
     $repo = $this->makeRepo('ready_for_review', ['field_repo_assigned_reviewer' => $former->id()]);
     $this->notifier()->notifyRunFailed($repo, 'the run concluded with failure', 7);
-    $this->assertSame(['dev@example.com'], $this->recipients('review_run_failed'));
+    $this->assertEqualsCanonicalizing(['dev@example.com', 'former@example.com'], $this->recipients('review_run_failed'));
   }
 
   /**
