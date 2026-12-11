@@ -22,7 +22,6 @@ use Drupal\paragraphs\ParagraphInterface;
 use Drupal\Tests\ood_software\Kernel\Traits\AppverseModerationTestTrait;
 use Drupal\Tests\ood_software\Kernel\Traits\ProdConfigTrait;
 use Drupal\Tests\user\Traits\UserCreationTrait;
-use Drupal\user\Entity\Role;
 use Drupal\user\UserInterface;
 use Psr\Log\AbstractLogger;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -1418,7 +1417,10 @@ class ReviewWorklistPageTest extends KernelTestBase {
   }
 
   /**
-   * The first save assigns the saver, and the rebuilt select says so.
+   * The first save assigns the saver, and the rebuilt field says so.
+   *
+   * The Reviewer field is an entity autocomplete (D8-3095), which reads
+   * "Name (uid)".
    */
   public function testAjaxSaveShowsTheAutoAssignee(): void {
     $high = $this->finding('OODT-01', 'high', 'fail', 'Runs input through a shell.', ['field_rvf_aspect' => 'security']);
@@ -1426,14 +1428,11 @@ class ReviewWorklistPageTest extends KernelTestBase {
       'field.storage.node.field_repo_assigned_reviewer',
       'field.field.node.appverse_repo.field_repo_assigned_reviewer',
     ]);
-    // Only a PM can be assigned.
-    Role::create(['id' => 'appverse_pm', 'label' => 'Appverse PM'])->save();
-    $this->reviewer->addRole('appverse_pm');
-    $this->reviewer->save();
+    // Any active user can be assigned now (D8-3095), so no role is needed.
     $review = $this->makeReview(['root' => [$high]]);
     $pid = (string) $high->id();
     [$form] = $this->post($review, $this->keys($review) + ['assignee' => ''], 'save_finding__' . $pid, 'Save', TRUE);
-    $this->assertSame((string) $this->reviewer->id(), (string) $form['assignee']['#value']);
+    $this->assertSame($this->reviewer->getDisplayName() . ' (' . $this->reviewer->id() . ')', (string) $form['assignee']['#value']);
   }
 
   /**

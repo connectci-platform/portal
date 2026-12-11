@@ -167,11 +167,13 @@ class AssignReviewerTest extends KernelTestBase {
   }
 
   /**
-   * A uid outside the reviewer list is refused and nothing changes.
+   * The repo's owner cannot be assigned, and nothing changes (D8-3095).
+   *
+   * Any active user can be assigned now, not only appverse_pm.
    */
-  public function testNonReviewerUidIsRefusedAndNothingChanges(): void {
+  public function testRepoOwnerIsRefusedAndNothingChanges(): void {
     $repo = $this->repo($this->bob);
-    $response = $this->post($repo, (string) $this->outsider->id());
+    $response = $this->post($repo, (string) $this->owner->id());
     $this->assertSame(422, $response->getStatusCode());
     $body = $this->body($response);
     $this->assertSame('refused', $body['result']);
