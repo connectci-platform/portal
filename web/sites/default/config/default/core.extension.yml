@@ -86,7 +86,6 @@ module:
   flag: 0
   gtm: 0
   help: 0
-  history: 0
   honeypot: 0
   image: 0
   image_captcha: 0
