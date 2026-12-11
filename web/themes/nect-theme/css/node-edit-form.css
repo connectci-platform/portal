@@ -2,11 +2,11 @@
  * @file
  * Node edit form: two-column layout with sidebar dropdowns.
  *
- * Overrides stable9 float layout and converts vertical tabs
+ * Overrides core node.module.css float layout and converts vertical tabs
  * into collapsible details in the sidebar.
  */
 
-/* Reset stable9 float layout */
+/* Reset core node.module.css float layout */
 .layout-region-node-main,
 .layout-region-node-footer,
 .layout-region-node-secondary {
