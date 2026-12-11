@@ -93,10 +93,6 @@ module:
   imce: 0
   infrastructure_news: 0
   inline_entity_form: 0
-  jquery_ui: 0
-  jquery_ui_datepicker: 0
-  jquery_ui_slider: 0
-  jquery_ui_touch_punch: 0
   js_cookie: 0
   jsonapi: 0
   jsonapi_defaults: 0
@@ -211,7 +207,6 @@ module:
   webform_access: 0
   webform_attachment: 0
   webform_image_select: 0
-  webform_jqueryui_datepicker: 0
   webform_node: 0
   webform_scheduled_email: 0
   webform_submission_log: 0
