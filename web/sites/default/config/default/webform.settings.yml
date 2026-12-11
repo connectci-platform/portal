@@ -339,6 +339,7 @@ libraries:
   excluded_libraries:
     - jquery.chosen
     - jquery.icheck
+    - jquery.select2
     - jquery.toggles
 requirements:
   cdn: false
