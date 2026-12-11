@@ -580,7 +580,7 @@
         </div>
       {% endif %}
       {# Who reviews the repo, across rounds (appverse-planning#33). #}
-      {% if is_reviewer %}
+      {% if is_reviewer and form.assignee and form.assignee['#access'] is not same as(false) %}
         <div class="assignee-block">
           <h2 class="sec">{{ 'Reviewer'|t }}</h2>
           {{ form.assignee }}
