@@ -41,12 +41,12 @@ dependencies:
     - field.field.node.mentorship_engagement.field_wrap_presentation_date
     - node.type.mentorship_engagement
   module:
+    - choices_ui
     - content_moderation
     - datetime
     - field_group
     - file
     - path
-    - select2
     - text
 third_party_settings:
   field_group:
@@ -334,14 +334,10 @@ content:
       placeholder: ''
     third_party_settings: {  }
   field_me_ccmnet_leadership:
-    type: select2_entity_reference
+    type: options_select_choices
     weight: 15
     region: content
-    settings:
-      width: 100%
-      autocomplete: false
-      match_operator: CONTAINS
-      match_limit: 10
+    settings: {  }
     third_party_settings: {  }
   field_me_looking_for:
     type: options_buttons

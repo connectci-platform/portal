@@ -120,11 +120,7 @@ describe("CCMNet Mentorship Email Notifications", () => {
     });
 
     // Add Julie Ma as liaison
-    cy.window().then(win => {
-      win.jQuery('select[name="field_me_ccmnet_leadership"]').select2('open');
-    });
-    cy.get('.select2-results').should('be.visible');
-    cy.get('.select2-results .select2-results__option').contains('Julie Ma').click();
+    cy.choicesPick('select[name="field_me_ccmnet_leadership"]', 'Julie Ma');
     
     cy.get('form.node-mentorship-engagement-edit-form #edit-submit').click();
     
@@ -199,12 +195,8 @@ describe("CCMNet Mentorship Email Notifications", () => {
     // Click the Edit button in the Navigation top bar
     cy.clickTopBarEdit();
 
-    // Add Julie Ma as liaison (Select2 dropdown)
-    cy.window().then(win => {
-      win.jQuery('select[name="field_me_ccmnet_leadership"]').select2('open');
-    });
-    cy.get('.select2-results').should('be.visible');
-    cy.get('.select2-results .select2-results__option').contains('Julie Ma').click();
+    // Add Julie Ma as liaison (Choices.js dropdown)
+    cy.choicesPick('select[name="field_me_ccmnet_leadership"]', 'Julie Ma');
 
     cy.get('form.node-mentorship-engagement-edit-form #edit-submit').click();
 

@@ -115,3 +115,20 @@ When an item is resolved, delete it from this file.
   `composer patches-repatch`, then run the accessmatch3 `x-api` Cypress specs.
 - **Last checked:** 2026-12-08 — upstream issue #3599429 now exists (opened 2026-12-04,
   still open, no fix); latest release is 1.2.0. Not triggered.
+
+## choices/choices — overridden until Webform pins Choices 11.1.0 or later (D8-3163)
+
+- **Current:** `composer.libraries.override.json` re-pins `choices/choices` to 11.2.4.
+  Webform's `composer.libraries.json` (merged first by `wikimedia/composer-merge-plugin`,
+  see `extra.merge-plugin` in `composer.json`) pins 11.0.2, which double-escapes option
+  labels (for example `&` shows as `&amp;`). Choices.js replaced Select2 in D8-3163.
+- **Trigger:** a `drupal/webform` release whose `composer.libraries.json` pins
+  `choices/choices` at 11.1.0 or later.
+- **Check:** after updating Webform,
+  `grep -A4 '"name": "choices/choices"' docroot/modules/contrib/webform/composer.libraries.json`
+  and read `"version"`.
+- **Action:** delete `composer.libraries.override.json`, remove it from
+  `extra.merge-plugin.include` in `composer.json` (drop `_include_order_note` with it),
+  run `composer update choices/choices`, and check that a select label containing `&`
+  renders once-escaped on a Choices widget.
+- **Last checked:** 2026-12-11 — Webform 6.3.2 pins 11.0.2. Not triggered.

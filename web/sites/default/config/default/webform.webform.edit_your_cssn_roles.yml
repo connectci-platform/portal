@@ -51,7 +51,7 @@ elements: |-
       postdoc: 'Postdoctoral student'
       fellow: Fellow
       other: 'I am not in an academic program but interested in shifting focus to research computing facilitation'
-    '#select2': true
+    '#choices': true
     '#required': true
     '#required_error': 'Please select an academic status'
     '#states':

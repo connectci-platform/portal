@@ -31,7 +31,7 @@ elements: |-
   organization_type:
     '#type': webform_term_select
     '#title': 'Organization Type'
-    '#select2': true
+    '#choices': true
     '#required': true
     '#vocabulary': organization_type
     '#breadcrumb_delimiter': ''

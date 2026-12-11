@@ -210,7 +210,7 @@ describe("KB resources on a private Affinity Group", () => {
     cy.visit(SUBMISSION_EDIT(sid));
     // The authenticated submitter cannot set a domain, which the form then
     // requires of whoever edits the resource.
-    cy.get("#edit-domain").siblings(".select2").find(".select2-search__field").type("ACCESS{enter}");
+    cy.choicesPick("#edit-domain", "ACCESS");
     cy.get("#edit-resource-allowed-on-affinity-group").should("be.visible").check();
     cy.get('form.webform-submission-resource-form [data-drupal-selector="edit-submit"]').click();
     cy.visit(SUBMISSION_EDIT(sid));

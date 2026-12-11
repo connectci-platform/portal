@@ -42,9 +42,9 @@ class ManageReposFilterDefaultsTest extends KernelTestBase {
     'system', 'user', 'node', 'field', 'text', 'filter', 'options',
     'datetime', 'link', 'taxonomy', 'path', 'path_alias',
     'content_moderation', 'workflows', 'key', 'flag', 'views', 'file', 'ood_software',
-    // page_admin's exposed form is Better Exposed Filters with Select2, and
-    // Views has no fallback for a missing exposed-form plugin.
-    'better_exposed_filters', 'select2',
+    // page_admin's exposed form is Better Exposed Filters with the Choices
+    // widget, and Views has no fallback for a missing exposed-form plugin.
+    'better_exposed_filters', 'choices_ui',
   ];
 
   /**

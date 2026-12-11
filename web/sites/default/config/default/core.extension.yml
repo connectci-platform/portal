@@ -31,6 +31,7 @@ module:
   campuschampions: 0
   captcha: 0
   ccmnet: 0
+  choices_ui: 0
   ckeditor5: 0
   coffee: 0
   collapsiblock: 0
@@ -169,7 +170,6 @@ module:
   search_api_db: 0
   search_api_db_defaults: 0
   search_node: 0
-  select2: 0
   serialization: 0
   shortcode: 0
   simple_sitemap: 0

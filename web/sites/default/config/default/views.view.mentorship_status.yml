@@ -639,7 +639,7 @@ display:
               reset_button_always_show: false
             filter:
               field_me_state_target_id:
-                plugin_id: bef_select2
+                plugin_id: choices
                 advanced:
                   sort_options: false
                   sort_options_method: alphabetical_asc
