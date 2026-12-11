@@ -5,6 +5,10 @@ on:
 jobs:
   delete-pr:
     name: Delete Multidev site on PR close
+    # Only for branches in this repository. A fork can name its branch after
+    # any multidev (md-dev included), and this job holds the Pantheon
+    # credentials that delete it (D8-3166).
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
