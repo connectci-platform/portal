@@ -16,9 +16,9 @@ dependencies:
     - field.field.node.open_ondemand_classroom_stories.field_oocs_topic_tags
     - node.type.open_ondemand_classroom_stories
   module:
+    - choices_ui
     - content_moderation
     - path
-    - select2
     - text
 id: node.open_ondemand_classroom_stories.default
 targetEntityType: node
@@ -88,14 +88,10 @@ content:
       placeholder: ''
     third_party_settings: {  }
   field_oocs_science_domain_tags:
-    type: select2_entity_reference
+    type: options_select_choices
     weight: 17
     region: content
-    settings:
-      width: 100%
-      autocomplete: false
-      match_operator: CONTAINS
-      match_limit: 10
+    settings: {  }
     third_party_settings: {  }
   field_oocs_topic_tags:
     type: options_select

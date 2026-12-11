@@ -20,7 +20,7 @@ const created = [];
 
 describe("Campus Champions KB Resources page", () => {
   before(() => {
-    // Typing "Campus" in the domain select2 matches only the "Campus Champions" region term.
+    // Typing "Campus" in the domain Choices.js select matches only the "Campus Champions" region term.
     cy.loginUser(...ADMIN);
     ["one", "two"].forEach((n) => {
       createKbResource({ title: `kbsmoke-${RUN}-${n}`, tags: ["xalt"], domain: "Campus" }).then((id) => { created.push(id); });

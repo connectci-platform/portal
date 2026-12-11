@@ -3,8 +3,10 @@
  * All and Clear links under the Manage Repos filter boxes (D8-2931).
  *
  * The links are rendered next to a multi-select, named by data-select-all and
- * data-select-clear. Select2 redraws its chips on a change event, so the
- * script fires one after changing the options. The moderation All link
+ * data-select-clear. Choices.js does not redraw from the native select, so
+ * the script drives the Choices instance (kept on the select as
+ * $(select).data('choices')) and then fires a change event for listeners
+ * such as the filter count and auto-submit. The moderation All link
  * keeps an href to ?moderation_state=All, so it still works without this
  * script; the other links, and every Clear link, stay hidden until it runs.
  * An emptied moderation box applies as All, not as the default (D8-2930).
@@ -12,7 +14,7 @@
  * It also adds the phone-width toggle that folds the filters away. The
  * stylesheet shows the toggle, and honors the fold, only on narrow screens.
  */
-(function (Drupal, once) {
+(function ($, Drupal, once) {
   'use strict';
 
   /**
@@ -31,7 +33,7 @@
   }
 
   /**
-   * Sets which options are selected, then tells Select2 and listeners.
+   * Sets which options are selected, then tells Choices and listeners.
    *
    * @param {HTMLSelectElement} select
    *   The select.
@@ -41,11 +43,24 @@
    *   Option values to leave unselected.
    */
   function setAll(select, selected, skip) {
-    Array.from(select.options).forEach(function (option) {
-      const pickable = option.value !== '' && option.value !== 'All' && !skip.includes(option.value);
-      option.selected = selected && pickable;
-    });
-    // jQuery handlers (Select2's) receive a native event too.
+    const values = selected
+      ? Array.from(select.options)
+        .map(function (option) { return option.value; })
+        .filter(function (value) { return value !== '' && value !== 'All' && !skip.includes(value); })
+      : [];
+    const choices = $(select).data('choices');
+    if (choices) {
+      // Choices keeps the native options in step with its own items.
+      choices.removeActiveItems();
+      if (values.length) {
+        choices.setChoiceByValue(values);
+      }
+    }
+    else {
+      Array.from(select.options).forEach(function (option) {
+        option.selected = values.includes(option.value);
+      });
+    }
     select.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
@@ -140,4 +155,4 @@
       });
     },
   };
-}(Drupal, once));
+}(jQuery, Drupal, once));

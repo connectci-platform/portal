@@ -671,3 +671,30 @@ Cypress.Commands.add("waitForDrupalSettle", () => {
     }
   });
 });
+
+/**
+ * Picks an option in a Choices.js-enhanced select by its visible label.
+ *
+ * Matches like Select2's search did: the first option, in list order, whose
+ * label contains the text, ignoring case. Leaves the dropdown closed.
+ *
+ * @param {string} selector
+ *   Selector for the original <select> (or anything inside the .choices
+ *   wrapper).
+ * @param {string} text
+ *   Text the option label contains.
+ */
+Cypress.Commands.add("choicesPick", (selector, text) => {
+  cy.get(selector).closest(".choices").as("choicesWrapper");
+  cy.get("@choicesWrapper").find(".choices__inner").click();
+  cy.get("@choicesWrapper")
+    .find(".choices__list--dropdown .choices__item--choice")
+    .contains(text, { matchCase: false })
+    .click({ force: true });
+  // A multi-select keeps its dropdown open after a pick (Select2 closed it),
+  // which would cover the fields below; Escape closes it as a user would.
+  cy.get("@choicesWrapper")
+    .find("input.choices__input--cloned")
+    .type("{esc}", { force: true });
+  cy.get("@choicesWrapper").should("not.have.class", "is-open");
+});

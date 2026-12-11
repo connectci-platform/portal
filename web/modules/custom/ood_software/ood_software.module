@@ -540,8 +540,8 @@ function _ood_software_repo_has_review(NodeInterface $repo): bool {
  * submits nothing, which Views reads as a first visit and answers with the
  * Needs attention default, so a hidden "ms" marker tells a submitted form
  * apart and ood_software_views_pre_build() reads an emptied box as "All"
- * (D8-2930). The single selects would otherwise get a blank option beside
- * "- Any -", so their empty value is "All" (D8-2930).
+ * (D8-2930). The single selects show their "All" option as "- Any -" rather
+ * than a placeholder, so no blank option sits beside it (D8-2930).
  *
  * @param array<string, mixed> $form
  */
@@ -618,20 +618,15 @@ function ood_software_form_views_exposed_form_alter(array &$form, FormStateInter
   foreach ($candidates as $filterId) {
     $name = $filters[$filterId]['expose']['identifier'] ?? NULL;
     if ($name && isset($form[$name]) && empty($form[$name]['#multiple'])) {
-      // Select2 prepends a blank option whenever its empty value ('' by
-      // default) is not among the options, which sat beside "- Any -". These
-      // filters' own "no filter" value is "All", so make that the empty
-      // value (D8-2930). Select2 then blanks the All option's label, and
-      // BEF's string placeholder means id '', so the placeholder is given
-      // All's id: the box shows "- Any -" for All, the dropdown drops the
-      // All row, and the clear button (off in BEF) goes back to All.
-      $form[$name]['#empty_value'] = 'All';
-      $placeholder = $form[$name]['#select2']['placeholder'] ?? '';
-      $form[$name]['#select2']['placeholder'] = [
-        'id' => 'All',
-        'text' => is_string($placeholder) && $placeholder !== '' ? $placeholder : (string) t('- Any -'),
-      ];
-      $form[$name]['#select2']['allowClear'] = TRUE;
+      // These filters' own "no filter" value is "All", which is the option
+      // the box shows when nothing is picked, so it reads "- Any -" (or the
+      // filter's BEF placeholder text) and no placeholder is added: Choices
+      // would otherwise list a blank row beside it (D8-2930).
+      $placeholder = $form[$name]['#placeholder'] ?? '';
+      if (isset($form[$name]['#options']['All'])) {
+        $form[$name]['#options']['All'] = is_string($placeholder) && $placeholder !== '' ? $placeholder : (string) t('- Any -');
+      }
+      unset($form[$name]['#placeholder'], $form[$name]['#attributes']['data-placeholder']);
     }
     if (!$name || empty($form[$name]['#multiple'])) {
       continue;

@@ -50,7 +50,7 @@ elements: |
       '#title': 'Languages Spoken'
       '#description': 'Select one or more languages you speak.'
       '#multiple': true
-      '#select2': true
+      '#choices': true
       '#options': languages
     gender:
       '#type': webform_radios_other
@@ -93,7 +93,7 @@ elements: |
       '#title': 'Industries Worked In'
       '#options': industry
       '#multiple': true
-      '#select2': true
+      '#choices': true
   email_settings:
     '#title': 'Email addresses'
     '#type': webform_section
