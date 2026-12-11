@@ -10,6 +10,12 @@ Disallow: /knowledge-base/resources?
 Disallow: /support/knowledge-base/nairr-pilot-webinars?
 Disallow: /knowledge-base/nairr-pilot-webinars?
 
+# Tag pages: slow views, crawled heavily, no search value (D8-3179)
+Disallow: /tags/
+
+# Contact forms (D8-3179)
+Disallow: /user/*/contact
+
 # Sitemaps
 Sitemap: https://campuschampions.cyberinfrastructure.org/sitemap.xml
 Sitemap: https://careers-ct.cyberinfrastructure.org/sitemap.xml

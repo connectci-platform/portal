@@ -3,6 +3,8 @@
 namespace Drupal\ood_software\Plugin\views\filter;
 
 use Drupal\Core\Cache\Cache;
+use Drupal\Core\Database\Connection;
+use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\ood_software\Service\ReviewAssignment;
 use Drupal\views\Attribute\ViewsFilter;
@@ -34,6 +36,16 @@ class AssignedReviewer extends InOperator {
   protected AccountInterface $currentUser;
 
   /**
+   * Reads who is assigned to any repo, for the options (D8-3095).
+   */
+  protected Connection $database;
+
+  /**
+   * Loads those assignees' names.
+   */
+  protected EntityTypeManagerInterface $entityTypeManager;
+
+  /**
    * {@inheritdoc}
    *
    * @param array<string, mixed> $configuration
@@ -42,6 +54,8 @@ class AssignedReviewer extends InOperator {
     $instance = parent::create($container, $configuration, $plugin_id, $plugin_definition);
     $instance->reviewAssignment = $container->get('ood_software.review_assignment');
     $instance->currentUser = $container->get('current_user');
+    $instance->database = $container->get('database');
+    $instance->entityTypeManager = $container->get('entity_type.manager');
     return $instance;
   }
 
@@ -51,10 +65,28 @@ class AssignedReviewer extends InOperator {
    * @return array<int|string, string|\Stringable>
    */
   public function getValueOptions() {
+    $reviewers = $this->reviewAssignment->reviewers();
+    // Anyone can be assigned now, so a repo's assignee who is not on the PM
+    // shortlist must still be filterable (D8-3095).
+    // A site (or a test) without the field has no assignees to add.
+    $assigned = !$this->database->schema()->tableExists(self::FIELD_TABLE) ? [] : $this->database->select(self::FIELD_TABLE, 'f')
+      ->fields('f', ['field_repo_assigned_reviewer_target_id'])
+      ->condition('f.deleted', 0)
+      ->isNotNull('f.field_repo_assigned_reviewer_target_id')
+      ->distinct()
+      ->execute()
+      ?->fetchCol() ?? [];
+    $extra = array_diff(array_map('intval', $assigned), array_keys($reviewers));
+    if ($extra) {
+      foreach ($this->entityTypeManager->getStorage('user')->loadMultiple($extra) as $user) {
+        $reviewers[(int) $user->id()] = $user->getDisplayName();
+      }
+      natcasesort($reviewers);
+    }
     $this->valueOptions = [
       'me' => $this->t('Assigned to me'),
       'none' => $this->t('Unassigned'),
-    ] + $this->reviewAssignment->reviewers();
+    ] + $reviewers;
     return $this->valueOptions;
   }
 
@@ -103,8 +135,9 @@ class AssignedReviewer extends InOperator {
    * {@inheritdoc}
    */
   public function getCacheTags() {
-    // The reviewer options change when someone gains or loses the role.
-    return Cache::mergeTags(parent::getCacheTags(), ['user_list']);
+    // The reviewer options change when someone gains or loses the role, or is
+    // assigned a repo.
+    return Cache::mergeTags(parent::getCacheTags(), ['user_list', 'node_list']);
   }
 
 }

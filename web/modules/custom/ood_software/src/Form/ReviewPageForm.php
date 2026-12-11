@@ -216,7 +216,8 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     }
     $node = $fresh;
     $this->node = $node;
-    $isReviewer = $this->currentUser->hasPermission(self::REVIEWER_PERMISSION);
+    // The permission, or being the repo's assigned reviewer (D8-3095).
+    $isReviewer = $this->reviewAssignment->canReview($this->currentUser, $node)->isAllowed();
     $repo = $node->get('field_arv_repo')->entity;
     $isContributor = $repo instanceof NodeInterface
       && $this->currentUser->isAuthenticated()
@@ -358,13 +359,17 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     // The repo's reviewer, kept across rounds (appverse-planning#33).
     if ($repo instanceof NodeInterface) {
       $assignee = $this->reviewAssignment->assignee($repo);
+      // Only users with the permission change the reviewer (D8-3095); anyone
+      // active can be picked, not just the hub's shortlist.
       $form['assignee'] = [
-        '#type' => 'select',
+        '#type' => 'entity_autocomplete',
+        '#target_type' => 'user',
+        '#selection_settings' => ['include_anonymous' => FALSE, 'filter' => ['type' => '_none']],
         '#title' => $this->t('Reviewer'),
         '#title_display' => 'invisible',
-        '#options' => $this->reviewAssignment->reviewers(),
-        '#empty_option' => $this->t('- Unassigned -'),
-        '#default_value' => $assignee ? $assignee->id() : '',
+        '#placeholder' => $this->t('Unassigned'),
+        '#default_value' => $assignee,
+        '#access' => $this->reviewAssignment->canAssign($this->currentUser),
       ];
     }
 
@@ -755,6 +760,13 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
    */
   public function startNextRound(array &$form, FormStateInterface $form_state): void {
     $form_state->setRedirect('ood_software.review_page', ['node' => $this->node->id()]);
+    // The button skips validation (#limit_validation_errors), so the reviewer
+    // check in validateAssignee() never runs for it: a reviewer unassigned
+    // since the page loaded must not start a round (D8-3095).
+    if (!$this->reviewAssignment->canReview($this->currentUser, $this->node)->isAllowed()) {
+      $this->messenger()->addError($this->t('You cannot work on this review.'));
+      return;
+    }
     $ref = $this->node->get('field_arv_repo')->target_id;
     $repo = $ref ? $this->entityTypeManager->getStorage('node')->loadUnchanged($ref) : NULL;
     if (!$repo instanceof NodeInterface || ($repo->get('moderation_state')->value ?? '') !== 'needs_adjustment') {
@@ -896,12 +908,14 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     $repo = $node->get('field_arv_repo')->entity;
     if ($repo instanceof NodeInterface) {
       $uid = ($values['assignee'] ?? '') !== '' ? (int) $values['assignee'] : NULL;
+      $canAssign = $this->reviewAssignment->canAssign($this->currentUser);
       // The first save of the review assigns the saver when nobody is
       // assigned (appverse-planning#47); assign() refuses a non-reviewer.
       if ($uid === NULL && ($node->get('moderation_state')->value ?? '') === 'draft' && $this->reviewAssignment->assignee($repo) === NULL) {
         $uid = (int) $this->currentUser->id();
       }
-      if (array_key_exists('assignee', $values) || $uid !== NULL) {
+      // Only a user with the permission changes the reviewer (D8-3095).
+      if ($canAssign && (array_key_exists('assignee', $values) || $uid !== NULL)) {
         $this->reviewAssignment->assign($repo, $uid);
       }
     }
@@ -951,7 +965,8 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
         // assign() saves its own copy of the repo.
         $saved = $this->entityTypeManager->getStorage('node')->loadUnchanged($repo->id());
         $assignee = $saved instanceof NodeInterface ? $this->reviewAssignment->assignee($saved) : NULL;
-        self::setInputValue($form_state, ['assignee'], $assignee ? (string) $assignee->id() : '');
+        // An entity autocomplete reads "Name (uid)".
+        self::setInputValue($form_state, ['assignee'], $assignee ? $assignee->getDisplayName() . ' (' . $assignee->id() . ')' : '');
       }
       self::setInputValue($form_state, ['arv_revision'], self::pageToken($node));
       $form_state->set('arv_announce', $form_state->get('arv_announce') ?? (string) $this->t('Saved.'));
@@ -2438,6 +2453,12 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
    */
   public function validateDeleteFinding(array &$form, FormStateInterface $form_state): void {
     $this->startRequest($form, $form_state);
+    // This handler replaces validateForm(), so it repeats its reviewer check
+    // (D8-3095).
+    if ($this->node instanceof NodeInterface && !$this->reviewAssignment->canReview($this->currentUser, $this->node)->isAllowed()) {
+      $form_state->setErrorByName('', $this->t('You cannot work on this review.'));
+      return;
+    }
     $pid = (string) ($form_state->getTriggeringElement()['#finding_pid'] ?? '');
     if (!$this->validatePage($form, $form_state, $pid)) {
       return;
@@ -2540,8 +2561,35 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
    */
   public function validateForm(array &$form, FormStateInterface $form_state): void {
     $this->startRequest($form, $form_state);
+    $this->validateAssignee($form_state);
     if ($this->validatePage($form, $form_state)) {
       $this->noteErrorFocus($form_state);
+    }
+  }
+
+  /**
+   * Refuses a reviewer who cannot be assigned, or a save by a non-reviewer.
+   *
+   * The form can be restored from the cache for someone who no longer works
+   * this review, so the save is checked again here (D8-3095).
+   */
+  protected function validateAssignee(FormStateInterface $form_state): void {
+    $node = $this->node ?? NULL;
+    if ($node instanceof NodeInterface && !$this->reviewAssignment->canReview($this->currentUser, $node)->isAllowed()) {
+      $form_state->setErrorByName('', $this->t('You cannot work on this review.'));
+      return;
+    }
+    if (!$node instanceof NodeInterface || !$this->reviewAssignment->canAssign($this->currentUser)) {
+      return;
+    }
+    $repo = $node->get('field_arv_repo')->entity;
+    $raw = $form_state->getValue('assignee');
+    if (!$repo instanceof NodeInterface || $raw === NULL || $raw === '') {
+      return;
+    }
+    $current = $this->reviewAssignment->assignee($repo);
+    if ((int) $raw !== (int) ($current?->id() ?? 0) && !$this->reviewAssignment->canBeAssigned((int) $raw, $repo)) {
+      $form_state->setErrorByName('assignee', $this->t('That person cannot be assigned: they must be an active user who does not own this repo.'));
     }
   }
 
