@@ -5,7 +5,7 @@ message: '@uri'
 referer: ''
 threshold: '50'
 window: '1 hour ago'
-provider: ban
+provider: advban
 user_type: '1'
 rule_type: 1
 langcode: en

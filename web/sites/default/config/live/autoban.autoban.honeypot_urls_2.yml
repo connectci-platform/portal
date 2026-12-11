@@ -5,7 +5,7 @@ message: /dropdown.php|/epinyins.php|/ext.php|/install.php|/joomla.xml|/magento_
 referer: ''
 threshold: '2'
 window: '1 hour ago'
-provider: ban
+provider: advban
 user_type: '0'
 rule_type: 1
 langcode: en
