@@ -108,7 +108,7 @@
         "drupal/filter_perms": "^2.0.2",
         "drupal/flag": "^5.0.3",
         "drupal/fontawesome": "^3.0.0",
-        "drupal/gtm": "^1.8",
+        "drupal/gtm": "^2.0.6",
         "drupal/honeypot": "^2.2.2",
         "drupal/imce": "^3.0",
         "drupal/inline_entity_form": "^3.1.0",
