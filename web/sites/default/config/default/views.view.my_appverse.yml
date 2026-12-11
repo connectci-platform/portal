@@ -340,7 +340,7 @@ display:
                   is_secondary: false
                   no_reset: false
               moderation_state:
-                plugin_id: bef_select2
+                plugin_id: choices
                 advanced:
                   sort_options: false
                   placeholder_text: '- Any -'
@@ -352,7 +352,7 @@ display:
                   is_secondary: false
                   no_reset: false
               ood_ai_report:
-                plugin_id: bef_select2
+                plugin_id: choices
                 advanced:
                   sort_options: false
                   placeholder_text: '- Any -'
@@ -364,7 +364,7 @@ display:
                   is_secondary: false
                   no_reset: false
               ood_assigned_reviewer:
-                plugin_id: bef_select2
+                plugin_id: choices
                 advanced:
                   sort_options: false
                   placeholder_text: '- Any -'
@@ -376,7 +376,7 @@ display:
                   is_secondary: false
                   no_reset: false
               field_repo_organization_target_id:
-                plugin_id: bef_select2
+                plugin_id: choices
                 advanced:
                   sort_options: false
                   placeholder_text: '- Any -'
@@ -388,7 +388,7 @@ display:
                   is_secondary: false
                   no_reset: false
               ood_repo_software_used:
-                plugin_id: bef_select2
+                plugin_id: choices
                 advanced:
                   sort_options: false
                   placeholder_text: '- Any -'
@@ -400,7 +400,7 @@ display:
                   is_secondary: false
                   no_reset: false
               field_repo_validation_st_value:
-                plugin_id: bef_select2
+                plugin_id: choices
                 advanced:
                   sort_options: false
                   placeholder_text: '- Any -'

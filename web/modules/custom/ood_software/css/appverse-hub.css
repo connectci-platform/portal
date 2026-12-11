@@ -216,7 +216,7 @@ header:has(> .appverse-hub-add-repo) {
 }
 
 /* One height and font for every control in the filter grid: the text inputs,
-   Select2's single and multi-value boxes (which bring their own sizes), and
+   the Choices.js single and multi-value boxes (which bring their own sizes), and
    the buttons. A multi-value box grows only when its chips need a second
    line. */
 .views-exposed-form[data-drupal-selector*="my-appverse"] {
@@ -224,7 +224,7 @@ header:has(> .appverse-hub-add-repo) {
 }
 .views-exposed-form[data-drupal-selector*="my-appverse"] input[type="text"],
 .views-exposed-form[data-drupal-selector*="my-appverse"] input[type="search"],
-.views-exposed-form[data-drupal-selector*="my-appverse"] .select2-selection--single,
+.views-exposed-form[data-drupal-selector*="my-appverse"] .choices[data-type*="select-one"] .choices__inner,
 .views-exposed-form[data-drupal-selector*="my-appverse"] .form-actions .button,
 .views-exposed-form[data-drupal-selector*="my-appverse"] .form-actions input[type="submit"] {
   height: var(--hub-control-height);
@@ -235,18 +235,18 @@ header:has(> .appverse-hub-add-repo) {
   padding-top: 0;
   padding-bottom: 0;
 }
-.views-exposed-form[data-drupal-selector*="my-appverse"] .select2-selection--single {
+.views-exposed-form[data-drupal-selector*="my-appverse"] .choices[data-type*="select-one"] .choices__inner {
   display: flex;
   align-items: center;
+  min-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
 }
-.views-exposed-form[data-drupal-selector*="my-appverse"] .select2-selection--single .select2-selection__rendered {
+.views-exposed-form[data-drupal-selector*="my-appverse"] .choices__list--single {
   line-height: normal;
   font-size: 1rem;
 }
-.views-exposed-form[data-drupal-selector*="my-appverse"] .select2-selection--single .select2-selection__arrow {
-  height: 100%;
-}
-.views-exposed-form[data-drupal-selector*="my-appverse"] .select2-selection--multiple {
+.views-exposed-form[data-drupal-selector*="my-appverse"] .choices[data-type*="select-multiple"] .choices__inner {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -254,16 +254,16 @@ header:has(> .appverse-hub-add-repo) {
   padding: 0.125rem 0.375rem;
   font-size: 1rem;
 }
-.views-exposed-form[data-drupal-selector*="my-appverse"] .select2-selection--multiple .select2-selection__rendered {
+.views-exposed-form[data-drupal-selector*="my-appverse"] .choices__list--multiple {
   display: contents;
 }
-.views-exposed-form[data-drupal-selector*="my-appverse"] .select2-selection--multiple .select2-selection__choice {
+.views-exposed-form[data-drupal-selector*="my-appverse"] .choices__list--multiple .choices__item {
   margin: 0.125rem 0.25rem 0.125rem 0;
   font-size: 0.875rem;
 }
-.views-exposed-form[data-drupal-selector*="my-appverse"] .select2-selection--multiple .select2-search--inline,
-.views-exposed-form[data-drupal-selector*="my-appverse"] .select2-selection--multiple .select2-search__field {
+.views-exposed-form[data-drupal-selector*="my-appverse"] .choices[data-type*="select-multiple"] .choices__input {
   margin: 0;
+  padding: 0;
   height: 1.5em;
   min-width: 2rem;
   font-size: 1rem;

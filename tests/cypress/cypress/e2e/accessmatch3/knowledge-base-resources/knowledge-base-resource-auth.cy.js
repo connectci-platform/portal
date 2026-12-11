@@ -69,7 +69,7 @@ function create_dummy_ci_link() {
   });
   // tag "ACCESS-account" is selected
   cy.get(".tags").contains("ACCESS-account").click();
-  cy.get('.form-item-domain').find('.select2-search__field').type('ACCESS{enter}');
+  cy.choicesPick('.form-item-domain select', 'ACCESS');
   cy.get("#edit-submit").click();
   // The confirmation page is /webform/resource/submissions/<sid>.
   return cy.location("pathname")
