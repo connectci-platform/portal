@@ -6453,26 +6453,26 @@
         },
         {
             "name": "drupal/menu_link_attributes",
-            "version": "1.10.0",
+            "version": "1.13.0",
             "source": {
                 "type": "git",
                 "url": "https://git.drupalcode.org/project/menu_link_attributes.git",
-                "reference": "8.x-1.10"
+                "reference": "8.x-1.13"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://ftp.drupal.org/files/projects/menu_link_attributes-8.x-1.10.zip",
-                "reference": "8.x-1.10",
-                "shasum": "84cacbda3a6a3998aad5abd4ea2af99b9c310ced"
+                "url": "https://ftp.drupal.org/files/projects/menu_link_attributes-8.x-1.13.zip",
+                "reference": "8.x-1.13",
+                "shasum": "16626617791841f2525916f42bfeaae9f5cefcb5"
             },
             "require": {
-                "drupal/core": "^8 || ^9 || ^10 || ^11"
+                "drupal/core": "^10 || ^11 || ^12"
             },
             "type": "drupal-module",
             "extra": {
                 "drupal": {
-                    "version": "8.x-1.10",
-                    "datestamp": "1791530764",
+                    "version": "8.x-1.13",
+                    "datestamp": "1796899945",
                     "security-coverage": {
                         "status": "covered",
                         "message": "Covered by Drupal's security advisory policy"
@@ -6515,7 +6515,7 @@
                 "source": "http://cgit.drupalcode.org/menu_link_attributes",
                 "issues": "http://drupal.org/project/issues/menu_link_attributes"
             },
-            "published-time": "2026-10-08T14:10:00+00:00"
+            "published-time": "2026-12-10T10:52:04+00:00"
         },
         {
             "name": "drupal/metatag",
