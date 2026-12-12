@@ -828,7 +828,7 @@ display:
               reset_button_always_show: false
             filter:
               moderation_state:
-                plugin_id: bef_select2
+                plugin_id: choices
                 advanced:
                   sort_options: false
                   placeholder_text: '- None -'

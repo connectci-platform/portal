@@ -1,0 +1,13 @@
+# Starts Choices.js on select.js-choices. The Choices.js library itself comes
+# from Webform's definition (web/libraries/choices, installed by composer).
+choices:
+  js:
+    js/choices-ui.js: {}
+  css:
+    component:
+      css/choices-ui.css: {}
+  dependencies:
+    - core/drupal
+    - core/jquery
+    - core/once
+    - webform/libraries.choices

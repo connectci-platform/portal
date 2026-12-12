@@ -37,7 +37,7 @@ elements: |-
     '#description': 'Select the resource (e.g. Expanse, Jetstream2, Bridges-2) or choose &quot;Not related to a resource&quot;.'
     '#description_display': before
     '#options': rt_resources
-    '#select2': true
+    '#choices': true
     '#required': true
     '#required_error': 'Please a resource or indicate "Not related to a resource"'
   allocations_flexbox:
@@ -62,7 +62,7 @@ elements: |-
       '#description_display': before
       '#options': rt_categories
       '#options_display': buttons_horizontal
-      '#select2': true
+      '#choices': true
       '#required': true
       '#states':
         visible:
@@ -89,7 +89,7 @@ elements: |-
     '#description': 'Help us answer your ticket by tagging your issue with relevant tags.'
     '#description_display': before
     '#sort_options': true
-    '#select2': true
+    '#choices': true
     '#states':
       required:
         ':input[name="i_don_t_see_a_relevant_tag"]':

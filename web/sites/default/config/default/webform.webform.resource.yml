@@ -74,7 +74,7 @@ elements: |-
     '#type': webform_term_select
     '#title': Domain
     '#multiple': true
-    '#select2': true
+    '#choices': true
     '#required': true
     '#access_create_roles':
       - administrator

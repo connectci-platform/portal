@@ -1,0 +1,25 @@
+{
+    "name": "connectci/libraries-override",
+    "description": "Overrides library versions pinned by Webform's composer.libraries.json. Merged after it by wikimedia/composer-merge-plugin.",
+    "repositories": {
+        "choices": {
+            "type": "package",
+            "package": {
+                "name": "choices/choices",
+                "version": "11.2.4",
+                "type": "drupal-library",
+                "extra": {
+                    "installer-name": "choices"
+                },
+                "dist": {
+                    "url": "https://github.com/Choices-js/Choices/archive/refs/tags/v11.2.4.zip",
+                    "type": "zip"
+                },
+                "license": "MIT"
+            }
+        }
+    },
+    "require": {
+        "choices/choices": "11.2.4"
+    }
+}

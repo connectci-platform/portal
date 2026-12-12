@@ -1,0 +1,9 @@
+name: Choices UI
+type: module
+description: Choices.js select widgets for Better Exposed Filters and entity forms. Replaces the abandoned Select2 module.
+core_version_requirement: ^10.3 || ^11
+package: Custom
+dependencies:
+  - better_exposed_filters:better_exposed_filters
+  - drupal:options
+  - webform:webform
