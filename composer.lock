@@ -3409,17 +3409,17 @@
         },
         {
             "name": "drupal/domain",
-            "version": "3.0.2",
+            "version": "3.0.3",
             "source": {
                 "type": "git",
                 "url": "https://git.drupalcode.org/project/domain.git",
-                "reference": "3.0.2"
+                "reference": "3.0.3"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://ftp.drupal.org/files/projects/domain-3.0.2.zip",
-                "reference": "3.0.2",
-                "shasum": "560696ce81d8f4295bc5b2a8183cb34b7fd4a1fd"
+                "url": "https://ftp.drupal.org/files/projects/domain-3.0.3.zip",
+                "reference": "3.0.3",
+                "shasum": "c34cf64b0bc8657191fc9a4973db63ab1c79909b"
             },
             "require": {
                 "drupal/core": "^10.2 || ^11"
@@ -3431,8 +3431,8 @@
             "type": "drupal-module",
             "extra": {
                 "drupal": {
-                    "version": "3.0.2",
-                    "datestamp": "1792605761",
+                    "version": "3.0.3",
+                    "datestamp": "1797035201",
                     "security-coverage": {
                         "status": "covered",
                         "message": "Covered by Drupal's security advisory policy"
@@ -3467,9 +3467,14 @@
             ],
             "description": "Creates domain records within a Drupal installation.",
             "homepage": "https://www.drupal.org/project/domain",
+            "keywords": [
+                "Access control",
+                "Actively maintained"
+            ],
             "support": {
                 "source": "https://git.drupalcode.org/project/domain"
-            }
+            },
+            "published-time": "2026-12-12T00:26:21+00:00"
         },
         {
             "name": "drupal/domain_access",
