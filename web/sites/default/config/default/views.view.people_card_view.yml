@@ -815,7 +815,7 @@ display:
                   is_secondary: false
                   no_reset: false
               roles_target_id:
-                plugin_id: bef_select2
+                plugin_id: choices
                 advanced:
                   sort_options: true
                   rewrite:

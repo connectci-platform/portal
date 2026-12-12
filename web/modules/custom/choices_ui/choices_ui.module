@@ -1,0 +1,27 @@
+<?php
+
+/**
+ * @file
+ * Choices.js select widgets for Better Exposed Filters and entity forms.
+ */
+
+declare(strict_types=1);
+
+/**
+ * Marks a select element for Choices.js and attaches the library.
+ *
+ * The element stays a plain select, so validation, #options and the
+ * submitted value are unchanged; the script enhances it in the browser.
+ * A #placeholder (BEF's placeholder text) is passed on as data-placeholder,
+ * which the script shows in an empty multi-select.
+ *
+ * @param array<string, mixed> $element
+ *   The select element.
+ */
+function choices_ui_enhance_select(array &$element): void {
+  $element['#attributes']['class'][] = 'js-choices';
+  $element['#attached']['library'][] = 'choices_ui/choices';
+  if (!empty($element['#placeholder']) && is_scalar($element['#placeholder'])) {
+    $element['#attributes']['data-placeholder'] = (string) $element['#placeholder'];
+  }
+}

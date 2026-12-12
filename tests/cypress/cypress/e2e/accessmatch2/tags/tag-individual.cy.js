@@ -315,7 +315,7 @@ describe("Verify the the community-outreach tag page", () => {
         editor.setData("Dummy description for ci-link 'dummy-ci-link-for-testing-community-outreach-tag'")
       });
       cy.get('.tags').contains('community-outreach').click();
-      cy.get('.form-item-domain').find('.select2-search__field').type('ACCESS{enter}', { delay: 0 });
+      cy.choicesPick('.form-item-domain select', 'ACCESS');
       cy.get('#edit-submit').click();
     }
   });

@@ -31,6 +31,7 @@ module:
   campuschampions: 0
   captcha: 0
   ccmnet: 0
+  choices_ui: 0
   ckeditor5: 0
   coffee: 0
   collapsiblock: 0
@@ -86,7 +87,6 @@ module:
   flag: 0
   gtm: 0
   help: 0
-  history: 0
   honeypot: 0
   image: 0
   image_captcha: 0
@@ -170,7 +170,6 @@ module:
   search_api_db: 0
   search_api_db_defaults: 0
   search_node: 0
-  select2: 0
   serialization: 0
   shortcode: 0
   simple_sitemap: 0
@@ -183,7 +182,6 @@ module:
   system: 0
   taxonomy: 0
   taxonomy_term_depth: 0
-  telephone: 0
   text: 0
   ticketing: 0
   token: 0

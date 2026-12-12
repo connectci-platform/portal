@@ -1,0 +1,73 @@
+/**
+ * @file
+ * Brings Choices.js close to the Select2 boxes it replaced, on every theme.
+ *
+ * Loads after Choices' own stylesheet (a library dependency), so these
+ * single-class rules win without !important.
+ */
+
+.choices {
+  margin-bottom: 0;
+  font-size: inherit;
+}
+
+.choices__inner {
+  min-height: 2.5rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid #aaa;
+  border-radius: 4px;
+  background-color: #fff;
+  font-size: inherit;
+}
+
+.is-focused .choices__inner,
+.is-open .choices__inner {
+  border-color: #5897fb;
+}
+
+.choices__list--single {
+  padding: 0.25rem 1.5rem 0.25rem 0;
+}
+
+/* Selected items in a multi-select: light chips with a dark remove button. */
+.choices__list--multiple .choices__item {
+  border: 1px solid #aaa;
+  border-radius: 4px;
+  background-color: #e4e4e4;
+  color: #333;
+  font-size: 0.875em;
+}
+
+.choices__list--multiple .choices__item.is-highlighted {
+  border-color: #888;
+  background-color: #d4d4d4;
+}
+
+.choices[data-type*="select-multiple"] .choices__button,
+.choices[data-type*="text"] .choices__button {
+  border-left-color: #aaa;
+  /* Choices draws a white cross; invert it for the light chip. */
+  filter: invert(1);
+  opacity: 0.6;
+}
+
+.choices__input {
+  background-color: transparent;
+  font-size: inherit;
+}
+
+/* Over page content and sticky headers, as Select2's dropdown was. */
+.choices__list--dropdown,
+.choices__list[aria-expanded] {
+  z-index: 100;
+}
+
+.choices__list--dropdown .choices__item--selectable.is-highlighted,
+.choices__list[aria-expanded] .choices__item--selectable.is-highlighted {
+  background-color: #5897fb;
+  color: #fff;
+}
+
+.is-disabled .choices__inner {
+  background-color: #eee;
+}
