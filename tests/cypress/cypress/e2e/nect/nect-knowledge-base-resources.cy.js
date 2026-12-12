@@ -20,7 +20,7 @@ const created = [];
 
 describe("NECT KB Resources page", () => {
   before(() => {
-    // Typing "Northeast" in the domain select2 matches only the "Northeast" region term.
+    // Typing "Northeast" in the domain Choices.js select matches only the "Northeast" region term.
     cy.loginUser(...ADMIN);
     ["one", "two"].forEach((n) => {
       createKbResource({ title: `kbsmoke-${RUN}-${n}`, tags: ["xalt"], domain: "Northeast" }).then((id) => { created.push(id); });

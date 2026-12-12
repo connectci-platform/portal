@@ -29,7 +29,7 @@ describe("test KB Resources form", () => {
     });
     cy.get('input[name="link_to_resource[items][0][title]"]').type('Test');
     cy.get('input[name="link_to_resource[items][0][url]"]').type('http://example.com');
-    cy.get('.form-item-domain').find('.select2-search__field').type('Careers{enter}');
+    cy.choicesPick('.form-item-domain select', 'Careers');
     cy.get('input[name="op"]').contains('Submit').click();
     cy.contains('Test CI Link Title');
     cy.contains('Submission information');
@@ -55,7 +55,7 @@ describe("test KB Resources form", () => {
     cy.contains('Is draft');
     cy.contains('Webform');
     cy.contains('Delete submission');
-    cy.get('.nav > :nth-child(2) > .nav-link').contains('Edit').click();
+    cy.clickTopBarEdit();
     cy.request('/form/resource').its('status').should('eq', 200);
   });
 
@@ -69,7 +69,7 @@ describe("test KB Resources form", () => {
     cy.get('select[name="category"]').select('learning');
     cy.get('input[name="approved"]').check();
     cy.get('[data-tid="682"]').contains('login').click();
-    cy.get('.form-item-domain').find('.select2-search__field').type('Careers{enter}');
+    cy.choicesPick('.form-item-domain select', 'Careers');
     cy.get('input[name="op"]').contains('Submit').click();
     cy.contains('test-login-resource');
   });

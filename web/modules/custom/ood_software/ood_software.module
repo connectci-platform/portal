@@ -6,6 +6,8 @@
 
 use Drupal\Core\Access\AccessResult;
 use Drupal\Core\Access\AccessResultInterface;
+use Drupal\content_moderation\Entity\ContentModerationState;
+use Drupal\Core\Entity\EntityFormInterface;
 use Drupal\Core\Entity\EntityInterface;
 use Drupal\Core\Entity\EntityTypeInterface;
 use Drupal\Core\Entity\Display\EntityViewDisplayInterface;
@@ -25,12 +27,15 @@ use Drupal\Component\Utility\UrlHelper;
 use Drupal\Component\Utility\Xss;
 use Drupal\content_moderation\Plugin\views\filter\ModerationStateFilter;
 use Drupal\node\NodeInterface;
+use Drupal\ood_software\Controller\RepoShareController;
 use Drupal\ood_software\Plugin\views\filter\ModerationStateNeedsAttention;
+use Drupal\ood_software\Service\AppverseContributors;
 use Drupal\ood_software\Service\DecisionEmail;
 use Drupal\ood_software\Service\ReviewPageData;
 use League\CommonMark\Environment\Environment;
 use League\CommonMark\Extension\HeadingPermalink\HeadingPermalinkExtension;
 use League\CommonMark\Extension\ExternalLink\ExternalLinkExtension;
+use Drupal\views\ViewExecutable;
 
 /**
  * The domain Appverse belongs to: the Open OnDemand Community Hub.
@@ -40,6 +45,11 @@ use League\CommonMark\Extension\ExternalLink\ExternalLinkExtension;
  * Appverse mail is sent as whatever domain happens to be active (D8-2891).
  */
 const OOD_SOFTWARE_HUB_DOMAIN = 'openondemand_cyberinfrastructure_org';
+
+/**
+ * The hidden marker a submitted Manage Repos filter form carries (D8-2930).
+ */
+const OOD_SOFTWARE_HUB_SUBMITTED_MARKER = '1';
 
 /**
  * Implements hook_theme().
@@ -500,6 +510,67 @@ function ood_software_form_alter(array &$form, FormStateInterface $form_state, s
     }
   }
 
+  // A sent-back or declined update to a live repo or app is a forward
+  // revision; draft is a default-revision state, so choosing it would pull the
+  // live version out of the catalog as a side effect of fixing the update.
+  // Taking it out is the explicit Unpublish (D8-2882). For every user,
+  // reviewers included.
+  if (in_array($form_id, ['node_appverse_repo_edit_form', 'node_appverse_app_edit_form'], TRUE)) {
+    $form_object = $form_state->getFormObject();
+    $node = $form_object instanceof EntityFormInterface ? $form_object->getEntity() : NULL;
+    if ($node instanceof NodeInterface && _ood_software_live_update_held_back($node)) {
+      unset($form['moderation_state']['widget'][0]['state']['#options']['draft']);
+      $form['#validate'][] = '_ood_software_live_update_validate';
+    }
+  }
+
+}
+
+/**
+ * Whether a live node's newest revision is an update sent back or declined.
+ *
+ * The node's default revision is published, and the revision being edited
+ * (the latest one) is needs_adjustment or declined: the author is fixing an
+ * update that is not live (D8-2882).
+ */
+function _ood_software_live_update_held_back(NodeInterface $node): bool {
+  if ($node->isNew() || !$node->hasField('moderation_state')
+    || !in_array($node->get('moderation_state')->value ?? '', ['needs_adjustment', 'declined'], TRUE)) {
+    return FALSE;
+  }
+  $default = \Drupal::entityTypeManager()->getStorage('node')->load($node->id());
+  return $default instanceof NodeInterface && $default->isPublished();
+}
+
+/**
+ * Form validate handler: rejects draft on a live node's held-back update.
+ *
+ * The option is removed from the form; this refuses a crafted POST that
+ * submits it anyway (D8-2882).
+ *
+ * @param array<string, mixed> $form
+ *   The form.
+ * @param \Drupal\Core\Form\FormStateInterface $form_state
+ *   The form state.
+ */
+function _ood_software_live_update_validate(array &$form, FormStateInterface $form_state): void {
+  $submitted = $form_state->getValue(['moderation_state', 0, 'state'])
+    ?? $form_state->getValue(['moderation_state', 0, 'value']);
+  $form_object = $form_state->getFormObject();
+  $node = $form_object instanceof EntityFormInterface ? $form_object->getEntity() : NULL;
+  if ($submitted !== 'draft' || !$node instanceof NodeInterface || $node->isNew()) {
+    return;
+  }
+  // The stored latest revision, not the form's entity: validation may already
+  // have rebuilt that with the submitted state.
+  $storage = \Drupal::entityTypeManager()->getStorage('node');
+  $latestId = $storage->getLatestRevisionId($node->id());
+  $latest = $latestId ? $storage->loadRevision($latestId) : NULL;
+  if ($latest instanceof NodeInterface && _ood_software_live_update_held_back($latest)) {
+    $form_state->setErrorByName('moderation_state', ($latest->get('moderation_state')->value ?? '') === 'needs_adjustment'
+      ? t('This item is live. To take it out of the catalog use Unpublish; to keep working, save it in Needs adjustment, or re-submit it for review.')
+      : t('This item is live. To take it out of the catalog use Unpublish; to keep working, re-submit it for review.'));
+  }
 }
 /**
  * Whether a repo is decided on its review page rather than from the hub.
@@ -525,11 +596,15 @@ function _ood_software_repo_has_review(NodeInterface $repo): bool {
  * Implements hook_form_FORM_ID_alter() for views_exposed_form.
  *
  * Manage Repos' moderation filter is a multi-select with a default, so there
- * is no "- Any -" to pick, and clearing every state probably brings the
- * default queue back. An "All" link selects every state (D8-2931); "All" is
- * also the value the hub's emails already use (D8-2927), so the link keeps an
- * href to it that works without JavaScript. Each other multi-select gets
- * All and Clear links under its box.
+ * is no "- Any -" to pick. An "All" link selects every state (D8-2931); "All"
+ * is also the value the hub's emails already use (D8-2927), so the link keeps
+ * an href to it that works without JavaScript. Each other multi-select gets
+ * All and Clear links under its box, and so does this one: an emptied box
+ * submits nothing, which Views reads as a first visit and answers with the
+ * Needs attention default, so a hidden "ms" marker tells a submitted form
+ * apart and ood_software_views_pre_build() reads an emptied box as "All"
+ * (D8-2930). The single selects show their "All" option as "- Any -" rather
+ * than a placeholder, so no blank option sits beside it (D8-2930).
  *
  * @param array<string, mixed> $form
  */
@@ -540,6 +615,16 @@ function ood_software_form_views_exposed_form_alter(array &$form, FormStateInter
     return;
   }
   $form['#attached']['library'][] = 'ood_software/hub_filters';
+
+  // Exposed forms submit by GET, so this rides along in the URL. Without it
+  // a reviewer who clears every chip submits no moderation_state at all, the
+  // request looks like a first visit and the default comes back. A #value
+  // (not a #default_value) keeps the marker from being posted as anything
+  // else.
+  $form['ms'] = [
+    '#type' => 'hidden',
+    '#value' => OOD_SOFTWARE_HUB_SUBMITTED_MARKER,
+  ];
 
   // The "All" input means every state, so the box shows every state's chip.
   // Needs attention overlaps those states, so it stays out.
@@ -568,9 +653,10 @@ function ood_software_form_views_exposed_form_alter(array &$form, FormStateInter
     '#type' => 'container',
     '#attributes' => ['class' => ['appverse-hub-moderation']],
     'moderation_state' => $form['moderation_state'],
-    // All only, no Clear: an emptied box applies as no input, which brings
-    // the Needs attention default queue back.
-    'moderation_state_links' => _ood_software_select_links('moderation_state', FALSE, $view->getUrl()->setOption('query', $query), t('Select every state. Needs attention is not added, since it overlaps them.'), ['needs_attention']),
+    // An emptied box submits the "ms" marker with no states, which
+    // ood_software_views_pre_build() reads as "All" rather than as a first
+    // visit, so Clear is safe here (D8-2930).
+    'moderation_state_links' => _ood_software_select_links('moderation_state', TRUE, $view->getUrl()->setOption('query', $query), t('Select every state. Needs attention is not added, since it overlaps them.'), ['needs_attention']),
   ];
   // The filter and its links share one wrapper, so they sit under the box in
   // the same grid cell. An element #description is not used: the site
@@ -594,6 +680,17 @@ function ood_software_form_views_exposed_form_alter(array &$form, FormStateInter
   ];
   foreach ($candidates as $filterId) {
     $name = $filters[$filterId]['expose']['identifier'] ?? NULL;
+    if ($name && isset($form[$name]) && empty($form[$name]['#multiple'])) {
+      // These filters' own "no filter" value is "All", which is the option
+      // the box shows when nothing is picked, so it reads "- Any -" (or the
+      // filter's BEF placeholder text) and no placeholder is added: Choices
+      // would otherwise list a blank row beside it (D8-2930).
+      $placeholder = $form[$name]['#placeholder'] ?? '';
+      if (isset($form[$name]['#options']['All'])) {
+        $form[$name]['#options']['All'] = is_string($placeholder) && $placeholder !== '' ? $placeholder : (string) t('- Any -');
+      }
+      unset($form[$name]['#placeholder'], $form[$name]['#attributes']['data-placeholder']);
+    }
     if (!$name || empty($form[$name]['#multiple'])) {
       continue;
     }
@@ -618,7 +715,8 @@ function ood_software_form_views_exposed_form_alter(array &$form, FormStateInter
  *   Whether to add a Clear link after All.
  * @param \Drupal\Core\Url|null $url
  *   The All link's no-JavaScript fallback; without one the links are hidden
- *   until the script runs.
+ *   until the script runs. Clear never has a fallback, so with one only the
+ *   All link shows until the script runs.
  * @param string|\Drupal\Core\StringTranslation\TranslatableMarkup|null $title
  *   An optional tooltip for the All link.
  * @param string[] $skip
@@ -662,6 +760,13 @@ function _ood_software_select_links(string $name, bool $clear, ?Url $url, $title
       ],
       '#prefix' => '<span class="appverse-hub-select-sep" aria-hidden="true"> · </span>',
     ];
+    if ($url) {
+      // The wrapper is visible for the All link's href, but Clear is a
+      // script-only link, so hide it and its separator together until the
+      // script unhides the [hidden] parts of the wrapper.
+      $links['clear']['#prefix'] = '<span class="appverse-hub-select-clear-part" hidden><span class="appverse-hub-select-sep" aria-hidden="true"> · </span>';
+      $links['clear']['#suffix'] = '</span>';
+    }
   }
   return $links;
 }
@@ -1399,6 +1504,16 @@ function ood_software_entity_field_access(string $operation, FieldDefinitionInte
     && $field_definition->getTargetEntityTypeId() === 'node'
     && !$account->hasPermission('administer appverse content')
   ) {
+    // The repo's assigned reviewer reads the reports too (D8-3095); with no
+    // entity to ask about, the permission alone decides.
+    $entity = $items?->getEntity();
+    if ($entity instanceof NodeInterface) {
+      $review = \Drupal::service('ood_software.review_assignment')->canReview($account, $entity);
+      if ($review->isAllowed()) {
+        return $review;
+      }
+      return AccessResult::forbidden('A review\'s report files are for reviewers.')->cachePerPermissions()->addCacheContexts(['user'])->addCacheableDependency($entity)->addCacheableDependency($review);
+    }
     return AccessResult::forbidden('A review\'s report files are for reviewers.')->cachePerPermissions();
   }
   if ($operation !== 'edit' || $field_definition->getName() !== 'moderation_state' || $items === NULL) {
@@ -1459,6 +1574,12 @@ function ood_software_node_access(NodeInterface $node, string $operation, Accoun
         if (in_array('appverse_pm', $account->getRoles(), TRUE)) {
           return $access->orIf(AccessResult::allowed());
         }
+        // The repo's assigned reviewer (D8-3095).
+        $reviewer = \Drupal::service('ood_software.review_assignment')->canReview($account, $node);
+        $access->addCacheableDependency($reviewer);
+        if ($reviewer->isAllowed()) {
+          return $access->orIf(AccessResult::allowed());
+        }
         $access->addCacheContexts(['user']);
         if ($repo instanceof NodeInterface && $account->isAuthenticated() && (int) $repo->getOwnerId() === (int) $account->id()) {
           return $access->orIf(AccessResult::allowed());
@@ -1470,6 +1591,21 @@ function ood_software_node_access(NodeInterface $node, string $operation, Accoun
   }
   if (in_array('appverse_pm', $account->getRoles(), TRUE)) {
     return $access->orIf(AccessResult::allowed());
+  }
+  // The repo's assigned reviewer reads its unpublished repo and reviews, and
+  // its unpublished apps (D8-3095). The owner never does: canReview() denies.
+  $assignment = \Drupal::service('ood_software.review_assignment');
+  $gate = $node;
+  if ($node->bundle() === 'appverse_app') {
+    $appRepo = $node->hasField('field_appverse_repo') ? $node->get('field_appverse_repo')->entity : NULL;
+    $gate = $appRepo instanceof NodeInterface ? $appRepo : NULL;
+  }
+  if ($gate instanceof NodeInterface) {
+    $reviewer = $assignment->canReview($account, $gate);
+    $access->addCacheableDependency($reviewer);
+    if ($reviewer->isAllowed()) {
+      return $access->orIf(AccessResult::allowed());
+    }
   }
   // An unpublished review: reviewers (above), and the repo's owner once its
   // report has landed (reviewed_at) or a decision has been sent
@@ -1505,13 +1641,41 @@ function ood_software_node_presave(NodeInterface $node): void {
     && $node->get('field_domain_access')->isEmpty()) {
     $node->set('field_domain_access', [SiteTools::DOMAIN_OPENONDEMAND]);
   }
+  _ood_software_carry_reviewer_note($node);
+}
+
+/**
+ * Keeps a reviewer's note when the author saves in needs_adjustment again.
+ *
+ * The hub card and the changes-requested email read the newest revision's log
+ * as the reviewer's note. The keep_adjusting save (needs_adjustment to
+ * needs_adjustment) is a new revision by the author with no log, which would
+ * blank the note. An empty log is filled from the revision it replaces; a log
+ * that was written (a reviewer asking again) is left as it is (D8-2882).
+ */
+function _ood_software_carry_reviewer_note(NodeInterface $node): void {
+  if ($node->isNew() || !$node->isNewRevision() || !$node->hasField('moderation_state')
+    || ($node->get('moderation_state')->value ?? '') !== 'needs_adjustment'
+    || !in_array($node->bundle(), ['appverse_repo', 'appverse_app'], TRUE)
+    || trim((string) $node->getRevisionLogMessage()) !== '') {
+    return;
+  }
+  $storage = \Drupal::entityTypeManager()->getStorage('node');
+  $latestId = $storage->getLatestRevisionId($node->id());
+  $latest = $latestId ? $storage->loadRevision($latestId) : NULL;
+  if ($latest instanceof NodeInterface && $latest->hasField('moderation_state')
+    && ($latest->get('moderation_state')->value ?? '') === 'needs_adjustment') {
+    $node->setRevisionLogMessage($latest->getRevisionLogMessage());
+  }
 }
 
 /**
  * Implements hook_node_insert().
  */
 function ood_software_node_insert(NodeInterface $node): void {
+  _ood_software_pending_state_reset($node);
   _ood_software_mark_appverse_cache_dirty($node);
+  _ood_software_award_contributor_badge($node);
   if ($node->bundle() === 'appverse_app') {
     $flag_service = \Drupal::service('flag');
     $flag = $flag_service->getFlagById('appverse_apps');
@@ -1535,12 +1699,33 @@ function ood_software_node_insert(NodeInterface $node): void {
 }
 
 /**
+ * Whether the app-to-repo review sync is switched off for this request.
+ *
+ * A live repo re-submitted with its sent-back apps moves those apps to
+ * ready_for_review itself and has already notified the reviewers and started
+ * the run. Left on, the sync would see each app's move, queue the repo as a
+ * pending review on top, and start a second run (appverse-planning#48,
+ * D8-2882). Call with TRUE to switch it off and FALSE to switch it back on.
+ */
+function _ood_software_repo_review_sync_suspended(?bool $suspend = NULL): bool {
+  static $suspended = FALSE;
+  if ($suspend !== NULL) {
+    $suspended = $suspend;
+  }
+  return $suspended;
+}
+
+/**
  * Send an app's parent repo for review when the app itself is.
  *
  * The hub's repo action cascades downward to member apps. This is the other
  * direction, for the app-edit path an inferred single-app repo steers authors
- * into. Only moves a repo still in draft or needs_adjustment, so it never
- * pulls a published repo back out of the catalog.
+ * into. A repo in draft or needs_adjustment moves to ready_for_review. A
+ * published repo stays live: it gets a ready_for_review revision on top of its
+ * published one, which appverse_editorial keeps non-default, so the review
+ * queue sees it without the repo leaving the catalog (D8-2882). That includes
+ * a live repo whose update was sent back or declined: it is re-submitted from
+ * that forward revision.
  */
 function _ood_software_sync_repo_to_app_review(NodeInterface $node): void {
   // Defence in depth against a save loop. What actually stops the hub's
@@ -1549,7 +1734,7 @@ function _ood_software_sync_repo_to_app_review(NodeInterface $node): void {
   // draft/needs_adjustment check and this returns. This static only covers a
   // caller that saves the repo while its own save is still in flight.
   static $running = FALSE;
-  if ($running) {
+  if ($running || _ood_software_repo_review_sync_suspended()) {
     return;
   }
   if ($node->bundle() !== 'appverse_app' || !$node->hasField('moderation_state')) {
@@ -1578,11 +1763,40 @@ function _ood_software_sync_repo_to_app_review(NodeInterface $node): void {
   if (!$repo instanceof NodeInterface || !$repo->hasField('moderation_state')) {
     return;
   }
-  if (!in_array($repo->get('moderation_state')->value, ['draft', 'needs_adjustment'], TRUE)) {
+  $repoState = $repo->get('moderation_state')->value;
+  $pendingOnLive = FALSE;
+  if ($repoState === 'published' && $repo->isPublished()) {
+    // A published repo is invisible to the reviewer queue (it reads default
+    // revisions) unless a review is pending on it. One already pending covers
+    // this app too, and a second revision would only re-notify and re-dispatch
+    // (D8-2882).
+    if (_ood_software_has_pending_review($repo)) {
+      return;
+    }
+    $pendingOnLive = TRUE;
+  }
+  elseif (!in_array($repoState, ['draft', 'needs_adjustment'], TRUE)) {
     return;
   }
   $running = TRUE;
   try {
+    if ($pendingOnLive) {
+      // Build on the latest revision, not the default, so nothing already
+      // pending is lost. Saved from the default revision's side the state is
+      // ready_for_review, which core keeps from becoming the default, so the
+      // repo stays published. hook_node_update then reads the state of the
+      // revision before this one as the previous state: published for a first
+      // pending save, or needs_adjustment / declined when the contributor is
+      // re-submitting a live repo whose update was sent back or declined
+      // (D8-2882). Either way it is not ready_for_review, which is what makes
+      // the reviewer notification and the AI dispatch fire once.
+      $storage = \Drupal::entityTypeManager()->getStorage('node');
+      $latestId = $storage->getLatestRevisionId($repo->id());
+      $latest = $latestId ? $storage->loadRevision($latestId) : NULL;
+      if ($latest instanceof NodeInterface) {
+        $repo = $latest;
+      }
+    }
     $repo->set('moderation_state', 'ready_for_review');
     $repo->setNewRevision(TRUE);
     $repo->setRevisionLogMessage('Auto-sent for review with its member app.');
@@ -1600,7 +1814,9 @@ function _ood_software_sync_repo_to_app_review(NodeInterface $node): void {
  * Implements hook_node_update().
  */
 function ood_software_node_update(NodeInterface $node): void {
+  _ood_software_pending_state_reset($node);
   _ood_software_mark_appverse_cache_dirty($node);
+  _ood_software_award_contributor_badge($node);
 
   // An app sent for review has to carry its parent repo with it. A review is a
   // review of a repo and the queue filters repos on their own state, so an app
@@ -1638,6 +1854,28 @@ function ood_software_node_update(NodeInterface $node): void {
 }
 
 /**
+ * Implements hook_ENTITY_TYPE_insert() for content_moderation_state.
+ *
+ * Content moderation writes a node's state in its own entity, after the node's
+ * hook_node_insert()/update() have run. A pending state read in between (by
+ * the hooks above) would be memoized from before the state was stored, so the
+ * entry is dropped once the state itself is saved (D8-2882).
+ */
+function ood_software_content_moderation_state_insert(ContentModerationState $state): void {
+  ood_software_content_moderation_state_update($state);
+}
+
+/**
+ * Implements hook_ENTITY_TYPE_update() for content_moderation_state.
+ */
+function ood_software_content_moderation_state_update(ContentModerationState $state): void {
+  if ($state->hasField('content_entity_id') && !$state->get('content_entity_id')->isEmpty()) {
+    $cache = &drupal_static('_ood_software_pending_state', []);
+    unset($cache[(int) $state->get('content_entity_id')->value]);
+  }
+}
+
+/**
  * Implements hook_node_delete().
  */
 function ood_software_node_delete(NodeInterface $node): void {
@@ -1666,6 +1904,71 @@ function _ood_software_mark_appverse_cache_dirty(NodeInterface $node): void {
 }
 
 /**
+ * The moderation state of a forward revision waiting on top of a live node.
+ *
+ * The states ready_for_review, needs_adjustment and declined are not
+ * default-revision states, so on a live node they are saved as a forward (non-default)
+ * revision: the node stays published on its live revision while the review,
+ * the reviewer's notes or the decline apply only to what is under review.
+ * Everything that reads the default revision (the hub badge, the reviewer
+ * queue) sees plain "published" unless it asks this (D8-2882).
+ *
+ * Memoized per nid: the hub card asks it several times and each answer is a
+ * few queries. The entry is dropped when the node is saved
+ * (_ood_software_pending_state_reset()).
+ *
+ * @return string|null
+ *   The state of the latest revision when it is newer than the default one,
+ *   NULL when there is no forward revision.
+ */
+function _ood_software_pending_state(NodeInterface $node): ?string {
+  if (!$node->hasField('moderation_state') || $node->isNew()) {
+    return NULL;
+  }
+  $cache = &drupal_static(__FUNCTION__, []);
+  $nid = (int) $node->id();
+  if (array_key_exists($nid, $cache)) {
+    return $cache[$nid];
+  }
+  $cache[$nid] = NULL;
+  // Forward means newer than the default revision. Not asked of content
+  // moderation's hasPendingRevision(): that compares the default revision with
+  // the latest *translation-affected* one, and a save that only changes the
+  // moderation state does not count as that, so after a pending revision is
+  // published it still reports the old forward revision as pending.
+  $storage = \Drupal::entityTypeManager()->getStorage('node');
+  $default = $storage->load($nid);
+  $latestId = $storage->getLatestRevisionId($nid);
+  if ($default instanceof NodeInterface && $latestId && (int) $latestId > (int) $default->getRevisionId()) {
+    $latest = $storage->loadRevision($latestId);
+    if ($latest instanceof NodeInterface) {
+      $cache[$nid] = $latest->get('moderation_state')->value ?: NULL;
+    }
+  }
+  return $cache[$nid];
+}
+
+/**
+ * Drops the memoized pending state of a node (D8-2882).
+ *
+ * Called from every node save, so a caller in the same request after a save
+ * (the review decision moving a repo, then its apps) never reads a stale one.
+ */
+function _ood_software_pending_state_reset(NodeInterface $node): void {
+  $cache = &drupal_static('_ood_software_pending_state', []);
+  unset($cache[(int) $node->id()]);
+}
+
+/**
+ * Whether a node is live with a ready_for_review revision waiting on top.
+ *
+ * See _ood_software_pending_state() (D8-2882).
+ */
+function _ood_software_has_pending_review(NodeInterface $node): bool {
+  return _ood_software_pending_state($node) === 'ready_for_review';
+}
+
+/**
  * Resolve the previous moderation_state for a node update.
  *
  * `$node->original` isn't populated on some Drush / migrate save paths;
@@ -1673,6 +1976,28 @@ function _ood_software_mark_appverse_cache_dirty(NodeInterface $node): void {
  * Returns NULL when no workflow is attached or no prior state exists.
  */
 function _ood_software_previous_moderation_state(NodeInterface $node): ?string {
+  // Core sets $node->original to the DEFAULT revision. For a forward revision
+  // (a review pending on a live node) that is wrong once a pending revision
+  // already exists: saving it again would report "published" as the previous
+  // state and re-send the reviewer email and AI run. The previous state is the
+  // state of the revision that was newest before this save (D8-2882). The
+  // first pending save from a published default still finds the default
+  // revision here, so it reports "published" once, as it must.
+  if (!$node->isNew() && !$node->isDefaultRevision() && $node->getRevisionId()) {
+    $query = \Drupal::database()->select('content_moderation_state_field_revision', 'cms');
+    $query->addField('cms', 'moderation_state');
+    $query
+      ->condition('cms.content_entity_type_id', 'node')
+      ->condition('cms.content_entity_id', (int) $node->id())
+      ->condition('cms.langcode', $node->language()->getId())
+      ->condition('cms.content_entity_revision_id', (int) $node->getRevisionId(), '<')
+      ->orderBy('cms.content_entity_revision_id', 'DESC')
+      ->range(0, 1);
+    $previous = $query->execute()->fetchField();
+    if (is_string($previous) && $previous !== '') {
+      return $previous;
+    }
+  }
   if (isset($node->original) && $node->original instanceof NodeInterface
       && $node->original->hasField('moderation_state')) {
     return $node->original->get('moderation_state')->value;
@@ -1953,8 +2278,8 @@ function ood_software_mail(string $key, array &$message, array $params): void {
 
     case 'published':
       // Build the React catalog URL via pathauto alias so the email
-      // lands on /appverse/#/repo/<slug> — same shape the hub
-      // Twig uses for its "View in catalog" link.
+      // lands on /appverse/repo/<slug>, the shareable landing route that
+      // carries Open Graph tags and forwards browsers to the catalog SPA.
       $catalog_link = _ood_software_repo_catalog_url($node);
       $message['subject'] = t('[@site] Your Repo is published: @title', [
         '@site' => $site_name,
@@ -2026,14 +2351,16 @@ function _ood_software_review_link(NodeInterface $repo): TranslatableMarkup {
  * Mirrors the hub preprocess (ood.theme) which builds "View in catalog"
  * links the same way: read the pathauto alias for the node and strip
  * everything up to and including an optional "repo/" prefix to
- * derive the slug, then assemble /appverse/#/repo/<slug>. The
- * production pathauto pattern is /repo/[node:title], so the
- * alias typically looks like /repo/my-repo.
+ * derive the slug, then assemble /appverse/repo/<slug> (the shareable
+ * landing route, see RepoShareController, which has Open Graph tags and
+ * forwards browsers to /appverse#/repo/<slug>). The production pathauto
+ * pattern is /repo/[node:title], so the alias typically looks like
+ * /repo/my-repo.
  *
  * When no alias resolves (newly-created node before pathauto runs,
- * alias disabled, etc.), getAliasByPath returns the input path; the
- * fallback slug is the nid so the URL still resolves to something
- * meaningful inside the catalog (not the canonical /node/<nid>).
+ * alias disabled, etc.), the slug falls back to the nid. The share route
+ * resolves slugs by alias only, so in that case we link straight to the
+ * catalog (/appverse#/repo/<nid>) instead of a share URL that would 404.
  */
 function _ood_software_repo_catalog_url(NodeInterface $node): string {
   $alias = \Drupal::service('path_alias.manager')
@@ -2044,9 +2371,58 @@ function _ood_software_repo_catalog_url(NodeInterface $node): string {
   if ($slug === '') {
     $slug = (string) $node->id();
   }
-  // No slash before the fragment: Url::fromUserInput() used to normalise it
-  // away, and the hub's own links are /appverse#/repo/<slug>.
-  return _ood_software_mail_url('/appverse#/repo/' . $slug);
+  return _ood_software_mail_url(_ood_software_repo_share_path($slug, $alias !== '/node/' . $node->id()));
+}
+
+/**
+ * Builds the shareable catalog path for a Repo slug.
+ *
+ * @param string $slug
+ *   The repo slug (alias without the /repo/ prefix, or the nid).
+ * @param bool $has_alias
+ *   Whether the slug came from an alias. Without one the share route cannot
+ *   resolve it, so the hash catalog URL is returned.
+ * @param string $query
+ *   Optional query string (without "?") to append.
+ */
+function _ood_software_repo_share_path(string $slug, bool $has_alias = TRUE, string $query = ''): string {
+  $slug = rawurlencode($slug);
+  $query = $query !== '' ? '?' . $query : '';
+  return $has_alias
+    ? '/appverse/repo/' . $slug . $query
+    : '/appverse#/repo/' . $slug . $query;
+}
+
+/**
+ * Absolute URL of the default Appverse share image (1200x630 PNG).
+ */
+function _ood_software_share_image_url(): string {
+  $path = \Drupal::service('extension.list.module')->getPath('ood_software') . '/images/appverse-share-1200x630.png';
+  return \Drupal::service('file_url_generator')->generateAbsoluteString($path);
+}
+
+/**
+ * Sets the og:image tags to the default share image.
+ *
+ * @param array<string, mixed> $metatags
+ *   The metatags being altered.
+ */
+function _ood_software_set_default_share_image(array &$metatags): void {
+  $metatags['og_image'] = _ood_software_share_image_url();
+  $metatags['og_image_width'] = '1200';
+  $metatags['og_image_height'] = '630';
+  $metatags['og_image_type'] = 'image/png';
+}
+
+/**
+ * Plain-text description for a Repo's share metadata.
+ */
+function _ood_software_repo_share_description(NodeInterface $repo): string {
+  $text = '';
+  if ($repo->hasField('field_repo_description') && !$repo->get('field_repo_description')->isEmpty()) {
+    $text = trim(preg_replace('/\s+/', ' ', Html::decodeEntities(strip_tags((string) $repo->get('field_repo_description')->value))));
+  }
+  return $text !== '' ? $text : 'Enhance your Open OnDemand installation with apps from the community';
 }
 
 /**
@@ -2056,6 +2432,32 @@ function _ood_software_repo_catalog_url(NodeInterface $node): string {
  * @param array<string, mixed> $context
  */
 function ood_software_metatags_alter(array &$metatags, array &$context): void {
+  // The repo share landing page has no route entity, so metatag applies
+  // the global defaults; override them with the repo's details.
+  if (\Drupal::routeMatch()->getRouteName() === 'ood_software.repo_share') {
+    $request = \Drupal::requestStack()->getCurrentRequest();
+    $repo = $request?->attributes->get(RepoShareController::REQUEST_ATTRIBUTE);
+    $slug = \Drupal::routeMatch()->getParameter('slug');
+    // On a dynamic_page_cache hit the controller does not run, but page
+    // attachments (and so metatags) are still built: resolve the repo here.
+    if (!$repo instanceof NodeInterface && is_string($slug)) {
+      $repo = \Drupal::classResolver(RepoShareController::class)->resolveRepo($slug);
+    }
+    if ($repo instanceof NodeInterface && is_string($slug)) {
+      $url = Url::fromRoute('ood_software.repo_share', ['slug' => $slug], ['absolute' => TRUE])->toString();
+      $title = $repo->label() . ' | Appverse';
+      $description = _ood_software_repo_share_description($repo);
+      $metatags['title'] = $title . ' | ' . \Drupal::config('system.site')->get('name');
+      $metatags['og_title'] = $title;
+      $metatags['description'] = $description;
+      $metatags['og_description'] = $description;
+      $metatags['og_url'] = $url;
+      $metatags['canonical_url'] = $url;
+      $metatags['og_type'] = 'website';
+      _ood_software_set_default_share_image($metatags);
+    }
+    return;
+  }
   if (!isset($context['entity']) || !$context['entity'] instanceof NodeInterface) {
     return;
   }
@@ -2074,6 +2476,9 @@ function ood_software_metatags_alter(array &$metatags, array &$context): void {
 
   if ($logo_url) {
     $metatags['og_image'] = $logo_url;
+  }
+  else {
+    _ood_software_set_default_share_image($metatags);
   }
 }
 
@@ -2447,7 +2852,7 @@ function _ood_software_hub_cache_meta(\Drupal\node\NodeInterface $repo): array {
  *
  * @return array<string, mixed>
  */
-function _ood_software_hub_badge(string $state): array {
+function _ood_software_hub_badge(string $state, bool|string|null $pending = NULL): array {
   // Literal t() calls so the labels are extractable for translation. The
   // description is the badge's tooltip: these are the editorial (human)
   // states, distinct from the automated review run's badge.
@@ -2458,6 +2863,16 @@ function _ood_software_hub_badge(string $state): array {
     'draft' => ['label' => t('Draft'), 'modifier' => 'muted', 'description' => t('Not submitted yet. The contributor can still edit it; it is not in the review queue.')],
     'archived' => ['label' => t('Archived'), 'modifier' => 'muted', 'description' => t('Withdrawn; not shown in the catalog.')],
   ];
+  // A live node with an update on a forward revision (D8-2882): waiting for a
+  // reviewer, sent back with the reviewer's notes, or declined. $pending is
+  // that revision's state; TRUE means ready_for_review.
+  if ($state === 'published' && $pending) {
+    return match ($pending === TRUE ? 'ready_for_review' : $pending) {
+      'needs_adjustment' => ['label' => t('Published, changes requested'), 'modifier' => 'warning', 'description' => t("Live in the catalog; an update was sent back with the reviewer's notes.")],
+      'declined' => ['label' => t('Published, update declined'), 'modifier' => 'error', 'description' => t('Live in the catalog; the submitted update was declined.')],
+      default => ['label' => t('Published, review pending'), 'modifier' => 'warning', 'description' => t('Live in the catalog; an update is waiting for a reviewer.')],
+    };
+  }
   // Unknown state: pass the raw id through dynamically (genuinely variable).
   return $map[$state] ?? ['label' => t('@l', ['@l' => ucfirst($state)]), 'modifier' => 'muted', 'description' => ''];
 }
@@ -2756,9 +3171,14 @@ function _ood_software_hub_assign_picker(NodeInterface $repo): array {
 /**
  * Computes the permission-filtered action set for a repo card.
  *
+ * @param bool $reviewPending
+ *   A live repo with a ready_for_review revision on top.
+ * @param bool $heldBack
+ *   A live repo with a needs_adjustment or declined revision on top.
+ *
  * @return array<string, mixed>
  */
-function _ood_software_hub_repo_actions(\Drupal\node\NodeInterface $repo, bool $isAdmin, string $state, bool $published): array {
+function _ood_software_hub_repo_actions(\Drupal\node\NodeInterface $repo, bool $isAdmin, string $state, bool $published, bool $reviewPending = FALSE, bool $heldBack = FALSE): array {
   $id = $repo->id();
   $dest = urlencode(\Drupal::service('path.current')->getPath());
   // Every card collapses into a menu. Named actions are much wider than the
@@ -2781,7 +3201,13 @@ function _ood_software_hub_repo_actions(\Drupal\node\NodeInterface $repo, bool $
   ];
 
   $notPublishedActive = in_array($state, ['draft', 'ready_for_review', 'needs_adjustment'], TRUE)
-    || (!$published && $state === 'published');
+    || (!$published && $state === 'published')
+    // A live repo with a review pending is decided like any other in review:
+    // publishing makes the pending revision the live one (D8-2882). So is one
+    // whose update was sent back or declined, as a default needs_adjustment
+    // repo is.
+    || $reviewPending
+    || $heldBack;
   // A repo with a review is decided on the review page, where the decision
   // moves the repo and the review together (appverse-planning#29).
   $hasReview = _ood_software_repo_has_review($repo);
@@ -2790,9 +3216,13 @@ function _ood_software_hub_repo_actions(\Drupal\node\NodeInterface $repo, bool $
   // a live one stays live, and a new one whose other apps were accepted with
   // suggestions waits in ready_for_review for the reviewer's Publish, which
   // used to leave the contributor no Re-submit at all.
+  // A live repo whose own update was sent back or declined (needs_adjustment
+  // or declined on a forward revision, $heldBack) re-submits the same way.
   $liveWithSentBack = (($published && $state === 'published') || $state === 'ready_for_review')
-    && \Drupal::service('ood_software.repo_member_apps')->sentBackCount($repo) > 0;
-  if (!$isAdmin && (in_array($state, ['draft', 'needs_adjustment'], TRUE) || $liveWithSentBack)) {
+    && ($heldBack || \Drupal::service('ood_software.repo_member_apps')->sentBackCount($repo) > 0);
+  // Nothing to send while a review is already pending: a second submission
+  // would only start another AI run on the same repo (D8-2882).
+  if (!$isAdmin && !$reviewPending && (in_array($state, ['draft', 'needs_adjustment'], TRUE) || $liveWithSentBack)) {
     $label = $state === 'draft' ? t('Send for review') : t('Re-submit');
     $actions['send_for_review'] = _ood_software_hub_action_form(
       'appverse/repo/' . $id . '/send-for-review', $label, 'bi-send', 'primary', $inMenu
@@ -2816,11 +3246,12 @@ function _ood_software_hub_repo_actions(\Drupal\node\NodeInterface $repo, bool $
   if ($published) {
     $actions['unpublish'] = _ood_software_hub_confirm_link('appverse/repo/' . $id . '/unpublish/confirm', t('Unpublish…'), 'bi-slash-circle', '', $inMenu);
   }
-  // Request changes maps to the request_adjustment transition, which the
-  // appverse_editorial workflow permits from published, ready_for_review, and
-  // needs_adjustment. Include published so an admin can pull a live Collection
-  // back for fixes (AppverseHubRequestChangesForm cascade-unpublishes its
-  // member apps in that case).
+  // Request changes (AppverseHubRequestChangesForm) puts the repo's newest
+  // revision in needs_adjustment with the reviewer's comment. needs_adjustment
+  // is not a default-revision state, so on a live repo the request lands on a
+  // forward revision: the repo and its member apps stay published, and the
+  // contributor gets their pending edits back with the comment. Taking a live
+  // repo out of the catalog is Unpublish, not this action (D8-2882).
   if ($isAdmin && !$hasReview && in_array($state, ['published', 'ready_for_review', 'needs_adjustment'], TRUE)) {
     $actions['request_changes'] = ['url' => '/appverse/repo/' . $id . '/request-changes?destination=' . $dest];
   }
@@ -2850,6 +3281,8 @@ function _ood_software_build_hub_row(\Drupal\node\NodeInterface $repo): array {
   $aliasManager = \Drupal::service('path_alias.manager');
   $repoAlias = $aliasManager->getAliasByPath('/node/' . $repo->id());
   $repoSlug = ltrim(preg_replace('#^.*/(repo/)?#', '', $repoAlias), '/');
+  // getAliasByPath() returns the system path when no alias exists.
+  $repoHasAlias = $repoAlias !== '/node/' . $repo->id() && $repoSlug !== '';
   if ($repoSlug === '') {
     $repoSlug = (string) $repo->id();
   }
@@ -2863,7 +3296,7 @@ function _ood_software_build_hub_row(\Drupal\node\NodeInterface $repo): array {
   $apps = [];
   if ($appCount > 1) {
     foreach ($memberApps as $app) {
-      $apps[] = _ood_software_build_hub_app($app, $isInferred, $repo->isPublished(), (string) $repoSlug);
+      $apps[] = _ood_software_build_hub_app($app, $isInferred, $repo->isPublished(), (string) $repoSlug, $repoHasAlias);
     }
   }
 
@@ -2874,7 +3307,7 @@ function _ood_software_build_hub_row(\Drupal\node\NodeInterface $repo): array {
   if ($appCount === 1) {
     $only = reset($memberApps);
     if ($only instanceof \Drupal\node\NodeInterface) {
-      $built = _ood_software_build_hub_app($only, $isInferred, $repo->isPublished(), (string) $repoSlug);
+      $built = _ood_software_build_hub_app($only, $isInferred, $repo->isPublished(), (string) $repoSlug, $repoHasAlias);
       $singleAppTags = $built['tags'] ?? NULL;
     }
   }
@@ -2901,9 +3334,15 @@ function _ood_software_build_hub_row(\Drupal\node\NodeInterface $repo): array {
     ];
   }
 
-  // needs_adjustment feedback: latest revision_log on node_revision.
+  // The state of a forward revision on a live repo (D8-2882).
+  $pendingState = $repo->isPublished() ? _ood_software_pending_state($repo) : NULL;
+  $heldBack = in_array($pendingState, ['needs_adjustment', 'declined'], TRUE);
+
+  // needs_adjustment feedback: latest revision_log on node_revision. A live
+  // repo whose update was sent back or declined shows its reviewer's notes the
+  // same way; they are the forward revision's log.
   $moderationComment = NULL;
-  if ($moderationState === 'needs_adjustment') {
+  if ($moderationState === 'needs_adjustment' || $heldBack) {
     $latest = \Drupal::database()->select('node_revision', 'nr')
       ->fields('nr', ['revision_log'])
       ->condition('nid', $repo->id())
@@ -2945,7 +3384,9 @@ function _ood_software_build_hub_row(\Drupal\node\NodeInterface $repo): array {
     '#labels' => $isAdmin,
   ];
 
-  $actions = _ood_software_hub_repo_actions($repo, $isAdmin, $moderationState, $repo->isPublished());
+  $reviewPending = $moderationState === 'published' && $pendingState === 'ready_for_review';
+  $heldBack = $moderationState === 'published' && $heldBack;
+  $actions = _ood_software_hub_repo_actions($repo, $isAdmin, $moderationState, $repo->isPublished(), $reviewPending, $heldBack);
 
   // One action stays inline beside the Actions menu; the rest are named items
   // inside it. Two labelled buttons plus the menu overflow the 13rem column
@@ -2981,7 +3422,7 @@ function _ood_software_build_hub_row(\Drupal\node\NodeInterface $repo): array {
     'repo_id' => (int) $repo->id(),
     'title' => $repo->label(),
     'label' => $appCount > 1 ? t('Monorepo') : t('Repo'),
-    'catalog_url' => '/appverse/#/repo/' . $repoSlug,
+    'catalog_url' => _ood_software_repo_share_path($repoSlug, $repoHasAlias),
     'github_url' => $githubUrl,
     'is_inferred' => $shape === 'inferred',
     'is_monorepo' => $appCount > 1,
@@ -2990,7 +3431,11 @@ function _ood_software_build_hub_row(\Drupal\node\NodeInterface $repo): array {
     'can_edit' => $canEdit,
     'is_admin' => $isAdmin,
     'moderation_state' => $moderationState,
-    'status' => _ood_software_hub_badge($moderationState),
+    'status' => _ood_software_hub_badge($moderationState, $moderationState === 'published' ? $pendingState : NULL),
+    // Live, with an update on a forward revision: in review, sent back or
+    // declined. The progress line still reads "Live", so the card shows the
+    // status badge for it (D8-2882).
+    'live_update' => $moderationState === 'published' && $repo->isPublished() && $pendingState !== NULL,
     'has_validation_issues' => in_array($validationSt, ['degraded', 'stale_invalid'], TRUE),
     'validation_st' => $validationSt,
     // The card shows when the repo was submitted (node created time) rather
@@ -3033,10 +3478,13 @@ function _ood_software_build_hub_row(\Drupal\node\NodeInterface $repo): array {
  *   Whether the parent repo is published (drives the per-app status label).
  * @param string $repoSlug
  *   Parent repo slug for the app's catalog deep-link.
+ * @param bool $repoHasAlias
+ *   Whether the slug came from a path alias (the share route resolves
+ *   aliases only; otherwise the hash catalog URL is used).
  *
  * @return array<string, mixed>
  */
-function _ood_software_build_hub_app(\Drupal\node\NodeInterface $app, bool $parentInferred, bool $repoPublished, string $repoSlug): array {
+function _ood_software_build_hub_app(\Drupal\node\NodeInterface $app, bool $parentInferred, bool $repoPublished, string $repoSlug, bool $repoHasAlias = TRUE): array {
   $aliasManager = \Drupal::service('path_alias.manager');
   $appAlias = $aliasManager->getAliasByPath('/node/' . $app->id());
   $appSlug = ltrim(preg_replace('#^.*/#', '', $appAlias), '/');
@@ -3052,10 +3500,14 @@ function _ood_software_build_hub_app(\Drupal\node\NodeInterface $app, bool $pare
   if (!$repoPublished) {
     $status = ['label' => t('Hidden'), 'modifier' => 'muted', 'description' => t('Not in the catalog because its repo is unpublished, whatever the app\'s own state.')];
   }
+  elseif ($app->isPublished()) {
+    // Live, and possibly with an update waiting for a reviewer (D8-2882).
+    $status = ($appPending = _ood_software_pending_state($app)) !== NULL
+      ? _ood_software_hub_badge('published', $appPending)
+      : ['label' => t('Published'), 'modifier' => 'success', 'description' => t('Live in the public Appverse catalog.')];
+  }
   else {
-    $status = $app->isPublished()
-      ? ['label' => t('Published'), 'modifier' => 'success', 'description' => t('Live in the public Appverse catalog.')]
-      : ['label' => t('Unpublished'), 'modifier' => 'warning', 'description' => t('Not in the catalog; its repo is published, so publishing the app lists it.')];
+    $status = ['label' => t('Unpublished'), 'modifier' => 'warning', 'description' => t('Not in the catalog; its repo is published, so publishing the app lists it.')];
   }
 
   // Resolved implementation tags (chips) + unresolved (flagged, with a
@@ -3104,7 +3556,7 @@ function _ood_software_build_hub_app(\Drupal\node\NodeInterface $app, bool $pare
   return [
     'app_id' => (int) $app->id(),
     'title' => $app->label(),
-    'catalog_url' => '/appverse/#/repo/' . $repoSlug . '?app=' . $appSlug,
+    'catalog_url' => _ood_software_repo_share_path($repoSlug, $repoHasAlias, 'app=' . rawurlencode($appSlug)),
     'subpath' => $app->get('field_appverse_app_subpath')->value ?? '',
     'software' => $software ? $software->label() : NULL,
     'published' => $app->isPublished(),
@@ -3120,6 +3572,30 @@ function _ood_software_build_hub_app(\Drupal\node\NodeInterface $app, bool $pare
       ? _ood_software_hub_confirm_link('appverse/app/' . $app->id() . '/unpublish/confirm', $app->isPublished() ? t('Unpublish app…') : t('Publish app…'), $app->isPublished() ? 'bi-slash-circle' : 'bi-check-circle')
       : NULL,
   ];
+}
+
+/**
+ * Implements hook_views_pre_build().
+ *
+ * An emptied multi-select posts nothing, so a Manage Repos form submitted with
+ * every state chip cleared looks like a first visit and Views re-applies the
+ * Needs attention default. The form's hidden "ms" marker (see
+ * ood_software_form_views_exposed_form_alter()) says it was submitted, so
+ * with no states chosen the input becomes "All", which the existing handling
+ * turns into every state. This hook runs at the top of ViewExecutable::build(),
+ * before the filters and the exposed form read the input. A first visit and
+ * Reset carry no marker, so they keep the default.
+ */
+function ood_software_views_pre_build(ViewExecutable $view): void {
+  if ($view->id() !== 'my_appverse' || $view->current_display !== 'page_admin') {
+    return;
+  }
+  $input = $view->getExposedInput();
+  if (($input['ms'] ?? NULL) !== OOD_SOFTWARE_HUB_SUBMITTED_MARKER || !empty($input['moderation_state'])) {
+    return;
+  }
+  $input['moderation_state'] = 'All';
+  $view->setExposedInput($input);
 }
 
 /**
@@ -3223,3 +3699,33 @@ function ood_software_views_data_alter(array &$data): void {
   ];
 }
 
+/**
+ * Awards the Appverse Contributor badge to the owner of a published app.
+ *
+ * Runs on every save of a published app, so an app published later (or handed
+ * to a new owner) awards at that moment. The badge is never removed: it
+ * recognizes a past contribution. access_badges is a soft dependency, so sites
+ * and tests without it simply skip, and a badge failure never blocks saving.
+ */
+function _ood_software_award_contributor_badge(NodeInterface $node): void {
+  if ($node->bundle() !== 'appverse_app' || !$node->isPublished() || (int) $node->getOwnerId() <= 0) {
+    return;
+  }
+  if (!\Drupal::hasService('access_badges.badgeTools')) {
+    return;
+  }
+  try {
+    $badge_tools = \Drupal::service('access_badges.badgeTools');
+    $tid = $badge_tools->getBadgeTid(AppverseContributors::BADGE_NAME, AppverseContributors::BADGE_VOCABULARY);
+    if ($tid === '') {
+      return;
+    }
+    $badge_tools->assignBadgeToUser((int) $node->getOwnerId(), (int) $tid, AppverseContributors::BADGE_VOCABULARY);
+  }
+  catch (\Throwable $e) {
+    \Drupal::logger('ood_software')->error('Could not award the Appverse Contributor badge for node @nid: @message', [
+      '@nid' => $node->id(),
+      '@message' => $e->getMessage(),
+    ]);
+  }
+}

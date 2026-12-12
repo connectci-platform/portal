@@ -17,6 +17,7 @@ import {
   ADMIN,
   AUTHENTICATED,
   createKbResource,
+  markSubmissionPrivate,
   deleteSubmissions,
   RESOURCE_ITEMS,
 } from "../../../support/kb-resources";
@@ -63,11 +64,10 @@ describe("D8-3101: resource webform submission access", () => {
     createKbResource({ title: PENDING_TITLE, tags: ["xalt"], approved: false }).then((sid) => {
       pendingSid = sid;
     });
-    createKbResource({ title: PRIVATE_TITLE, tags: ["xalt"], approved: true, private: true }).then(
-      (sid) => {
-        privateSid = sid;
-      },
-    );
+    createKbResource({ title: PRIVATE_TITLE, tags: ["xalt"], approved: true }).then((sid) => {
+      privateSid = sid;
+      markSubmissionPrivate(sid);
+    });
   });
 
   after(() => {

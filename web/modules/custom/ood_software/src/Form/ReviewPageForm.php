@@ -35,6 +35,7 @@ use Drupal\ood_software\Service\RepoProgress;
 use Drupal\ood_software\Service\ReviewAssignment;
 use Drupal\ood_software\Service\ReviewDecision;
 use Drupal\ood_software\Service\ReviewDecisionApplier;
+use Drupal\ood_software\Service\ReviewSaver;
 use Drupal\ood_software\Service\ReviewFloors;
 use Drupal\ood_software\Service\ReviewPageData;
 use Drupal\ood_software\Service\ReviewProgress;
@@ -157,6 +158,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     protected ReviewDecisionApplier $applier,
     protected RepoMemberApps $memberApps,
     protected RendererInterface $renderer,
+    protected ReviewSaver $reviewSaver,
   ) {}
 
   public static function create(ContainerInterface $container): self {
@@ -172,6 +174,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       $container->get('ood_software.review_decision_applier'),
       $container->get('ood_software.repo_member_apps'),
       $container->get('renderer'),
+      $container->get('ood_software.review_saver'),
     );
   }
 
@@ -213,7 +216,8 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     }
     $node = $fresh;
     $this->node = $node;
-    $isReviewer = $this->currentUser->hasPermission(self::REVIEWER_PERMISSION);
+    // The permission, or being the repo's assigned reviewer (D8-3095).
+    $isReviewer = $this->reviewAssignment->canReview($this->currentUser, $node)->isAllowed();
     $repo = $node->get('field_arv_repo')->entity;
     $isContributor = $repo instanceof NodeInterface
       && $this->currentUser->isAuthenticated()
@@ -330,11 +334,11 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     $form['#pre_render'][] = [self::class, 'showFieldErrors'];
     $form['#prefix'] = '<div id="arv-review-form">';
     $form['#suffix'] = '</div>';
-    // The revision this page was built from: validateForm() refuses a save
-    // from a page the review has moved on from in another window.
+    // The review as this page was built from it: validateForm() refuses a
+    // save from a page the review has moved on from in another window.
     $form['arv_revision'] = [
       '#type' => 'hidden',
-      '#default_value' => (string) $node->getRevisionId(),
+      '#default_value' => self::pageToken($node),
     ];
     // What the AJAX save just did, shown where it happened (in the finding's
     // row, or the list's add form for a delete). Only on the rebuild that
@@ -355,13 +359,17 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     // The repo's reviewer, kept across rounds (appverse-planning#33).
     if ($repo instanceof NodeInterface) {
       $assignee = $this->reviewAssignment->assignee($repo);
+      // Only users with the permission change the reviewer (D8-3095); anyone
+      // active can be picked, not just the hub's shortlist.
       $form['assignee'] = [
-        '#type' => 'select',
+        '#type' => 'entity_autocomplete',
+        '#target_type' => 'user',
+        '#selection_settings' => ['include_anonymous' => FALSE, 'filter' => ['type' => '_none']],
         '#title' => $this->t('Reviewer'),
         '#title_display' => 'invisible',
-        '#options' => $this->reviewAssignment->reviewers(),
-        '#empty_option' => $this->t('- Unassigned -'),
-        '#default_value' => $assignee ? $assignee->id() : '',
+        '#placeholder' => $this->t('Unassigned'),
+        '#default_value' => $assignee,
+        '#access' => $this->reviewAssignment->canAssign($this->currentUser),
       ];
     }
 
@@ -689,9 +697,9 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
   public function backToDuplicate(array &$form, FormStateInterface $form_state): void {
     $focus = (string) $form_state->get('arv_focus');
     if ($this->isAjax()) {
-      // As submitForm() does: the rebuilt page carries the new revision.
+      // As submitForm() does: the rebuilt page carries the saved review.
       $form_state->setRebuild();
-      self::setInputValue($form_state, ['arv_revision'], (string) $this->node->getRevisionId());
+      self::setInputValue($form_state, ['arv_revision'], self::pageToken($this->node));
       $form_state->set('arv_confirm', [
         'finding' => NULL,
         'list' => NULL,
@@ -733,9 +741,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       }
     }
     $this->setText($this->node, 'field_arv_contributor_response', $values['response'] ?? '');
-    $this->node->setNewRevision(TRUE);
-    $this->stampRevision($this->node, 'Review page: decision update drafted by ' . $this->currentUser->getDisplayName());
-    $this->node->save();
+    $this->reviewSaver->save($this->node, 'Review page: decision update drafted by ' . $this->currentUser->getDisplayName());
   }
 
   /**
@@ -754,6 +760,13 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
    */
   public function startNextRound(array &$form, FormStateInterface $form_state): void {
     $form_state->setRedirect('ood_software.review_page', ['node' => $this->node->id()]);
+    // The button skips validation (#limit_validation_errors), so the reviewer
+    // check in validateAssignee() never runs for it: a reviewer unassigned
+    // since the page loaded must not start a round (D8-3095).
+    if (!$this->reviewAssignment->canReview($this->currentUser, $this->node)->isAllowed()) {
+      $this->messenger()->addError($this->t('You cannot work on this review.'));
+      return;
+    }
     $ref = $this->node->get('field_arv_repo')->target_id;
     $repo = $ref ? $this->entityTypeManager->getStorage('node')->loadUnchanged($ref) : NULL;
     if (!$repo instanceof NodeInterface || ($repo->get('moderation_state')->value ?? '') !== 'needs_adjustment') {
@@ -895,12 +908,14 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     $repo = $node->get('field_arv_repo')->entity;
     if ($repo instanceof NodeInterface) {
       $uid = ($values['assignee'] ?? '') !== '' ? (int) $values['assignee'] : NULL;
+      $canAssign = $this->reviewAssignment->canAssign($this->currentUser);
       // The first save of the review assigns the saver when nobody is
       // assigned (appverse-planning#47); assign() refuses a non-reviewer.
       if ($uid === NULL && ($node->get('moderation_state')->value ?? '') === 'draft' && $this->reviewAssignment->assignee($repo) === NULL) {
         $uid = (int) $this->currentUser->id();
       }
-      if (array_key_exists('assignee', $values) || $uid !== NULL) {
+      // Only a user with the permission changes the reviewer (D8-3095).
+      if ($canAssign && (array_key_exists('assignee', $values) || $uid !== NULL)) {
         $this->reviewAssignment->assign($repo, $uid);
       }
     }
@@ -924,12 +939,11 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     if (($node->get('moderation_state')->value ?? '') === 'draft') {
       $node->set('moderation_state', 'in_review');
     }
-    $node->setNewRevision(TRUE);
     $changes = array_values(array_filter($changes));
-    // An add or a delete names itself; it is the same one revision.
+    // An add or a delete names itself; it is the same one save. On the
+    // review's own revision: a new one would copy every paragraph (D8-3136).
     $log = $form_state->get('arv_stamp') ?? 'Review page: saved by ' . $this->currentUser->getDisplayName();
-    $this->stampRevision($node, $log . ($changes !== [] ? '; ' . implode('; ', $changes) : ''));
-    $node->save();
+    $this->reviewSaver->save($node, $log . ($changes !== [] ? '; ' . implode('; ', $changes) : ''));
     // The send button saves, then goes on to the email preview.
     if (($form_state->getTriggeringElement()['#name'] ?? '') === 'send_decision') {
       $this->messenger()->addStatus($this->t('Your edits are saved. Nothing is sent until you confirm.'));
@@ -944,16 +958,17 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       // The page is rebuilt from what was posted, so everything typed stays.
       // What the save itself changed is brought into line: the note is saved
       // (posting it again would add it twice), the first save assigned the
-      // saver, and the review has a new revision.
+      // saver, and the review was saved.
       $form_state->setRebuild();
       self::setInputValue($form_state, ['new_note'], '');
       if ($repo instanceof NodeInterface && array_key_exists('assignee', $form)) {
         // assign() saves its own copy of the repo.
         $saved = $this->entityTypeManager->getStorage('node')->loadUnchanged($repo->id());
         $assignee = $saved instanceof NodeInterface ? $this->reviewAssignment->assignee($saved) : NULL;
-        self::setInputValue($form_state, ['assignee'], $assignee ? (string) $assignee->id() : '');
+        // An entity autocomplete reads "Name (uid)".
+        self::setInputValue($form_state, ['assignee'], $assignee ? $assignee->getDisplayName() . ' (' . $assignee->id() . ')' : '');
       }
-      self::setInputValue($form_state, ['arv_revision'], (string) $node->getRevisionId());
+      self::setInputValue($form_state, ['arv_revision'], self::pageToken($node));
       $form_state->set('arv_announce', $form_state->get('arv_announce') ?? (string) $this->t('Saved.'));
       $form_state->set('arv_focus', $focus);
       // A delete is confirmed at its list's add form, anything else in the
@@ -2081,15 +2096,13 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
   }
 
   /**
-   * Records who made a revision and when.
+   * Which save of the review a page was built from, for the stale-page check.
    *
-   * Without this every revision saved from the review page reads as
-   * anonymous, all with the same time.
+   * The review saves on its own revision (ReviewSaver), so the revision id
+   * alone no longer moves; its changed time does, strictly, on every save.
    */
-  protected function stampRevision(NodeInterface $node, string $message): void {
-    $node->setRevisionUserId((int) $this->currentUser->id());
-    $node->setRevisionCreationTime($this->time->getCurrentTime());
-    $node->setRevisionLogMessage($message);
+  public static function pageToken(NodeInterface $review): string {
+    return $review->getRevisionId() . ':' . $review->getChangedTime();
   }
 
   /**
@@ -2440,6 +2453,12 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
    */
   public function validateDeleteFinding(array &$form, FormStateInterface $form_state): void {
     $this->startRequest($form, $form_state);
+    // This handler replaces validateForm(), so it repeats its reviewer check
+    // (D8-3095).
+    if ($this->node instanceof NodeInterface && !$this->reviewAssignment->canReview($this->currentUser, $this->node)->isAllowed()) {
+      $form_state->setErrorByName('', $this->t('You cannot work on this review.'));
+      return;
+    }
     $pid = (string) ($form_state->getTriggeringElement()['#finding_pid'] ?? '');
     if (!$this->validatePage($form, $form_state, $pid)) {
       return;
@@ -2542,8 +2561,35 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
    */
   public function validateForm(array &$form, FormStateInterface $form_state): void {
     $this->startRequest($form, $form_state);
+    $this->validateAssignee($form_state);
     if ($this->validatePage($form, $form_state)) {
       $this->noteErrorFocus($form_state);
+    }
+  }
+
+  /**
+   * Refuses a reviewer who cannot be assigned, or a save by a non-reviewer.
+   *
+   * The form can be restored from the cache for someone who no longer works
+   * this review, so the save is checked again here (D8-3095).
+   */
+  protected function validateAssignee(FormStateInterface $form_state): void {
+    $node = $this->node ?? NULL;
+    if ($node instanceof NodeInterface && !$this->reviewAssignment->canReview($this->currentUser, $node)->isAllowed()) {
+      $form_state->setErrorByName('', $this->t('You cannot work on this review.'));
+      return;
+    }
+    if (!$node instanceof NodeInterface || !$this->reviewAssignment->canAssign($this->currentUser)) {
+      return;
+    }
+    $repo = $node->get('field_arv_repo')->entity;
+    $raw = $form_state->getValue('assignee');
+    if (!$repo instanceof NodeInterface || $raw === NULL || $raw === '') {
+      return;
+    }
+    $current = $this->reviewAssignment->assignee($repo);
+    if ((int) $raw !== (int) ($current?->id() ?? 0) && !$this->reviewAssignment->canBeAssigned((int) $raw, $repo)) {
+      $form_state->setErrorByName('assignee', $this->t('That person cannot be assigned: they must be an active user who does not own this repo.'));
     }
   }
 
@@ -2595,7 +2641,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     // compare.
     $posted = $form_state->getUserInput()['arv_revision'] ?? NULL;
     $stale = !$form_state->isProgrammed() && isset($form['arv_revision'])
-      && (!is_scalar($posted) || (string) $posted !== (string) $this->node->getRevisionId());
+      && (!is_scalar($posted) || (string) $posted !== self::pageToken($this->node));
     if (!$this->buttonPressed($form_state) || $stale) {
       $this->refuseStale($form, $form_state);
       return FALSE;

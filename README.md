@@ -87,28 +87,112 @@ This project uses **DDEV** for local development. DDEV provides a consistent, co
 
 ## robo
 
-We switched to the robo command so we could remove BLT as it's no longer supported. Some of the commands have been revised as well.
+We switched to the robo command so we could remove BLT as it's no longer supported. Some of the commands have been revised as well. Run `vendor/bin/robo list` to see every command.
 
-| Command          | Description                                                                                                                                                                                                                                                            |
-| -------------    | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------                                                                             |
-| ddevsetup    | Runs the commands needed for an initial setup of the site with DDEV.                                                                                                                                                                                                   |
-| cypress      | Runs cypress tests on accessmatch1. Add a space and the test you want to run for other tests (ie: robo cypress crct).                                                                                                                                                  |
-| did          | Runs composer install then reloads from 'backups/site.sql.gz', by running ```gh:pulldb``` you can replaces this with the latest backup. You can add the corresponding number to do a domain switch that you get from the ds command as an argument.                    |
-| ds           | Switch default domain.                                                                                                                                                                                                                                                 |
-| mds          | Create file (robo/assets/md/md-xxx) that will set the default domain on multidev site.                                                                                                                                                                                 |
-| cex          | Export config files and then restore the deleted files. This is helpful if you aren't deleted any config files and want to get past the deleted views.                                                                                                                 |
-| snap:create  | Create snapshot.                                                                                                                                                                                                                                                       |
-| snap:restore | Restore snapshot.                                                                                                                                                                                                                                                      |
-| checkout     | Arguments: `branch` `domain_number`. Use this command to checkout a branch and run the commands needed to get setup and ready to go.                                                                                                                                   |
-| gh:keepalive     | This will echo bing every 2 minutes in order to keep a codespace running. Use with caution as if you forget this is running and don't close your codespace, you may run up your minutes. You can use ctrl+c to stop this command from running.                         |
-| gh:pulldb        | Daily github action pulls in and processes the production database and places it into an [artifact](https://github.com/connectci-platform/portal/actions/workflows/backupdb.yml). This pulls the latest artifact.                                                   |
-| gh:pullfiles     | Daily github action pulls in last pantheon backup and cleans up the private files directory to decrease the size and places it into an [artifact](https://github.com/connectci-platform/portal/actions/workflows/backupfiles.yml).  This pulls the latest artifact. |
-| gh:pr            | This command will create a github pull request. It will ask you for the description and then fill in the rest of the template for you.                                                                                                                                 |
-| uli          | Login locally with your personal username set via AMP_UID env var. Falls back to uid 1 if not set.                                                                                                                                                                     |
-| su           | Checks for composer security updates and triggers the GitHub composer updates action for each one found.                                                                                                                                                               |
-| deploy       | Runs ```drush deploy``` and then sets the default domain. Accepts an optional domain number argument.                                                                                                                                                                  |
-| pmd:check    | Checks if a multidev environment exists on Pantheon.                                                                                                                                                                                                                   |
-| pmd:create   | Creates a multidev environment on Pantheon and runs deploy.                                                                                                                                                                                                            |
+| Command | Description |
+| ------- | ----------- |
+| ddevsetup | Arguments: `[GITHUB_TOKEN]` `[AMP_UID]`. Option: `--skip-files` skips the files download. Initial setup of the site with DDEV. Run from the host, not inside the container. Writes `.ddev/.env` (prompting for any value not passed or already set) and warns if any of the `R2_*` backup credentials are missing from it (see Local Development Setup), starts DDEV, sets the composer GitHub token, runs `cf:pulldb` if `backups/site.sql.gz` is missing, runs `cf:pullfiles`, then runs `did`. |
+| did | Argument: optional domain number (from `ds`). Imports `backups/site.sql.gz` (fails if the file is missing; run `cf:pulldb` to get the latest backup), then runs `composer install`, `drush deploy` and `drush cim`, and turns off seamless CILogon. With a domain number it runs `ds` with it. Without one it enables `symfony_mailer_log` and the sendmail transport so mail goes to Mailpit. Ends with `uli`. |
+| uli | Login locally with your personal username set via AMP_UID env var. Falls back to uid 1 if not set. |
+| ds | Long form: `domain-switch`. Argument: optional domain number. Switches the default domain. With no argument it lists the domains and asks which one to use. |
+| mds | Create file (robo/assets/md/md-xxx) that will set the default domain on multidev site. |
+| deploy | Runs `drush deploy` and then sets the default domain. Accepts an optional domain number argument. |
+| cex | Export config files and then restore the deleted files. This is helpful if you aren't deleted any config files and want to get past the deleted views. |
+| snap:create | Create snapshot. |
+| snap:restore | Restore snapshot. |
+| checkout | Arguments: `branch` `[domain_number]`. Checks out and pulls the branch, then runs `composer install`, `drush deploy`, `ds` (when a domain number is given) and `uli`. Refuses if the branch is checked out in another worktree and prints that worktree's path. Stops if the checkout or pull fails. |
+| tree:new | Argument: `branch`. Creates a git worktree at `../worktrees/<branch>`, runs `composer install` in it, copies `.ddev/.env`, symlinks `files`, `backups` and `.claude` from the main project, rewrites `.ddev/config.yaml` with a project name and hostnames for the branch (marked assume-unchanged), then runs `ddevsetup --skip-files` in the worktree. |
+| tree:config | Run inside a worktree. Resets its `.ddev/config.yaml` after a merge or rebase, rewrites the project name and hostnames for the branch, and marks it assume-unchanged again. |
+| tree:del | Argument: `branch`. Deletes the worktree's DDEV project, then removes the worktree at `../worktrees/<branch>`. |
+| cf:pulldb | Alias: `gh:pulldb`. Downloads the latest sanitized database (`db/latest.sql.gz`) from the private Cloudflare R2 bucket into `backups/site.sql.gz`, moving any existing backup aside first. The [(A) Database to R2](https://github.com/connectci-platform/portal/actions/workflows/backupdb.yml) workflow uploads it nightly. Runs from the host or inside DDEV and needs the `R2_*` values in `.ddev/.env`; fails with a clear message when they are missing. |
+| cf:pullfiles | Alias: `gh:pullfiles`. Downloads the latest files backup (`files/latest.tar.gz`) from the private Cloudflare R2 bucket and installs it into `web/sites/default/files`. The [(A) Files to R2](https://github.com/connectci-platform/portal/actions/workflows/backupfiles.yml) workflow uploads it nightly. Refuses to overwrite a symlinked files directory, and replaces the contents in place when the directory is a DDEV bind mount. Same `R2_*` requirements as `cf:pulldb`. |
+| cypress | Arguments: `[test_folder]` `[1]`. Runs cypress tests on accessmatch1. Add a space and the test you want to run for other tests (ie: robo cypress crct). A second argument of `1` runs `drush updatedb` and `drush cr` first. |
+| su | Checks for composer security updates and triggers the GitHub composer updates action for each one found. |
+| ciupdate | Arguments: `module` `[version]`. Used by the GitHub composer updates action. Updates the module (or Drupal core for `drupal/core`) and logs the version change. |
+| log:all | Rsyncs the accessmatch.live logs into `backups/logs/`, replacing what is there. Needs Terminus. |
+| gh:keepalive | This will echo bing every 2 minutes in order to keep a codespace running. Use with caution as if you forget this is running and don't close your codespace, you may run up your minutes. You can use ctrl+c to stop this command from running. |
+| gh:pr | This command will create a github pull request. It will ask you for the description and then fill in the rest of the template for you. |
+| gh:unpin | Resets custom module versions in `composer.json`/`composer.lock` to what `origin/<base>` uses. Option: `--base=<md-dev\|main>` (default `main`). Warns if a pinned module branch has commits not in the base version, never commits. |
+| gh:tag | Argument: `x.y.z`. Returns the tag with the patch number incremented. Used internally. |
+| pmd:check | Checks if a multidev environment exists on Pantheon. |
+| pmd:create | Argument: `md-xxxx`. Creates a multidev environment on Pantheon from accessmatch.test and runs `drush deploy` on it. |
+
+## drush
+
+Drush commands added by our custom modules. Run them with `ddev drush <command>`, and use `ddev drush list` or `ddev drush help <command>` for the full list and options.
+
+### access
+
+| Command | Alias | Description |
+| ------- | ----- | ----------- |
+| access:ingest-orgs | ingest-organizations | Imports ACCESS organizations. |
+
+### access_affinitygroup
+
+| Command | Alias | Description |
+| ------- | ----- | ----------- |
+| access_affinitygroup:initConstantContact | initConstantContact | Saves every affinity group so its Constant Contact list is created, then adds the group's existing members to that list. |
+| access_affinitygroup:showAffinityGroups | showAffinityGroups | Lists affinity groups and their members. Argument: optional group title (case-sensitive). Options: `--uidonly` shows only user IDs, `--headonly` lists the groups without members. |
+| access_affinitygroup:showNews | showNews | Prints the news items published in the last week. |
+| access_affinitygroup:showEventsI | showEventsI | Lists event instances. |
+| access_affinitygroup:showEventsS | showEventsS | Lists event series. |
+| access_affinitygroup:newsRollup | newsRollup | Builds the weekly news digest and prints it without sending. |
+| access_affinitygroup:importAllocations | importAllocations | Runs one slice of the allocations user import that cron runs, using the settings on the Constant Contact admin form. |
+| access_affinitygroup:syncAGandCC | syncAGandCC | Syncs affinity group members with their Constant Contact lists. Currently limited to a fixed range of groups. |
+| access_affinitygroup:allocCleanObs | allocCleanObs | Cleans up users whose allocations are obsolete. Currently limited to a fixed range of users. |
+
+### access_misc
+
+| Command | Alias | Description |
+| ------- | ----- | ----------- |
+| access:create-user-from-api | access-create-user | Argument: ACCESS username (without `@access-ci.org`). Creates a Drupal user from the allocations API, for ACCESS staff who need an account but have no active allocation. |
+
+### user_profiles
+
+| Command | Alias | Description |
+| ------- | ----- | ----------- |
+| user_profiles:mergeUser | mergeUser | Arguments: `from_uid` `to_uid`. Moves user data from one user to another and blocks the source user. |
+
+### access_badges
+
+| Command | Alias | Description |
+| ------- | ----- | ----------- |
+| badges:sort | badges-sort | Sorts every user's badges to match the badges taxonomy order. |
+
+### access_events
+
+| Command | Alias | Description |
+| ------- | ----- | ----------- |
+| access-events:backfill-timezones | access-events-tz | Sets missing event series timezones from each author's account timezone and reports rows that need review. Safe to re-run. |
+
+### campuschampions
+
+| Command | Alias | Description |
+| ------- | ----- | ----------- |
+| campuschampions:exportAffinityGroups | drush-cc, affinity-groups | Exports affinity groups and emails the CSV report. Run with `--uri` set to the Campus Champions domain. |
+| campuschampions:generateBreakdownStats | drush-cc, breakdown-stats | Generates the stats used on the front page. |
+| campuschampions:update-stats | cc-stats | Updates the Campus Champions homepage stats now. |
+| campuschampions:identify-edu-missing-carnegie | cc-edu-missing | Lists Campus Champions with .edu emails who have no Carnegie code. Options: `--export` writes a CSV, `--all-users` checks every user. |
+| campuschampions:populate-carnegie-codes | cc-populate | Populates Carnegie codes and ACCESS Organizations from each user's institution. Options: `--dry-run`, `--limit=N`, `--organizations-only`, `--auto-approve` (accept partial matches without prompting), `--all-users`, `--edu-only`. |
+
+### ood_contributions
+
+| Command | Alias | Description |
+| ------- | ----- | ----------- |
+| ood:discourse-stats | ood-disc-stats | Fetches and stores daily Discourse post statistics. Option: `--since=YYYY-MM-DD` re-fetches every day from that date. |
+| ood:store-stats | ood-stats | Stores GitHub contribution statistics. |
+| ood:discourse-contrib | ood-disc-contrib | Stores Discourse user contribution statistics. |
+
+### ood_software
+
+| Command | Alias | Description |
+| ------- | ----- | ----------- |
+| appverse:sync-repo | avsc | Argument: GitHub repo URL. Refreshes the Repo node for that repo. |
+| ood:assign-owners | | Sets each Appverse app's author to its top GitHub contributor. Dry run by default. Options: `--apply`, `--github-owner=<owner>`. |
+| appverse:backfill-inferred-repos | appverse-backfill | Creates inferred Repos for legacy Apps with no parent Repo. Option: `--chunk=N` (default 25). |
+| appverse:repair-moderation | | Reports nodes that lost their moderation state and repairs listed ones. Dry run by default. Options: `--bundle=appverse_repo\|appverse_app`, `--nids=1,2`, `--apply` (needs `--nids`). See the command's help for the report columns. |
+| appverse:release-check | | Checks each published repo for a new GitHub release and reviews new ones. The daily cron job runs this on live. |
+| appverse:seed-review | | Argument: path to a review artifact JSON. Creates a draft Appverse review from it. Options: `--repo=<url>`, `--reports-dir=<dir>` (attaches the reports), `--force` (seed even if a review for that repo and SHA exists). |
 
 ## Testing
 
@@ -255,21 +339,25 @@ describe('My Page Accessibility', () => {
 
 | Workflow                                                                                                                                                                                                                                                                                                                                                                                              | Ran                            | Description                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | --------                                                                                                                                                                                                                                                                                                                                                                                              | ---                            | -----------                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| (A) Config Sync — Run backups <br /> [![(A) Config Sync — Run backups](https://github.com/connectci-platform/portal/actions/workflows/configsync.yml/badge.svg)](https://github.com/connectci-platform/portal/actions/workflows/configsync.yml)                                                                                                                                                 | Weekly on Wed. Afternoon       | Pulls in prod database and adds it to an artifact. Then builds the site from the production db. Next, it diffs the config files from the last git tag and creates a file to checkout all of those files so they don't change. Then it runs ```drush cex -y``` and runs the diff file to checkout anything that has changed since the last tag, any git files that are left over are committed to a new branch and the pull request is created. |
-| (A) Database to artifact <br /> [![(A) Database to artifact](https://github.com/connectci-platform/portal/actions/workflows/backupdb.yml/badge.svg)](https://github.com/connectci-platform/portal/actions/workflows/backupdb.yml)                                                                                                                                                               | Daily in the early morning     | This builds the site from the lastest db and then runs everything needed for the dev version of the site. Enables modules, and sanitizes the db. Once this all is complete, the db is exported and added to an artifact. This is the db that will be pulled for the _Composer Updates_ workflow and local version of the site.                                                                                                                |
+| (A) Config Sync — Run backups <br /> [![(A) Config Sync — Run backups](https://github.com/connectci-platform/portal/actions/workflows/configsync.yml/badge.svg)](https://github.com/connectci-platform/portal/actions/workflows/configsync.yml)                                                                                                                                                 | Weekly on Wed. Afternoon       | Pulls in the prod database, then builds the site from the production db. Next, it diffs the config files from the last git tag and creates a file to checkout all of those files so they don't change. Then it runs ```drush cex -y``` and runs the diff file to checkout anything that has changed since the last tag, any git files that are left over are committed to a new branch and the pull request is created. |
+| (A) Database to R2 <br /> [![(A) Database to R2](https://github.com/connectci-platform/portal/actions/workflows/backupdb.yml/badge.svg)](https://github.com/connectci-platform/portal/actions/workflows/backupdb.yml)                                                                                                                                                               | Daily in the early morning, Manual | This builds the site from the lastest db and then runs everything needed for the dev version of the site. Enables modules, and sanitizes the db. Once this all is complete, the db is exported and uploaded to the private Cloudflare R2 bucket as `db/latest.sql.gz` (the bucket deletes objects after 7 days). Runs only on main, since there is one shared copy; a manual run from another branch must check `allow_branch` and overwrites that copy. This is the db used by the Cypress and PHPUnit workflows and pulled by `robo cf:pulldb`.                                                                                                                |
 | (A) Deploy to dev <br /> [![(A) Deploy to dev](https://github.com/connectci-platform/portal/actions/workflows/main.yml/badge.svg)](https://github.com/connectci-platform/portal/actions/workflows/main.yml)                                                                                                                                                                                     | Any push to main or md- branch | This builds the site using the robo command and then pushes the built version to the hosts dev site on pantheon. You can skip this workflow by adding ```#nobuild``` to your commit message. On initial push of md- branch this will create the md site on pantheon. After the push it waits for Pantheon's Sync code workflow and runs ```drush deploy``` on that environment (dev, or the md- site), and the job fails if drush deploy fails. This will also setup the default domain if set using ```robo mds```                                                                                                                                                                      |
-| (A) Files to artifact <br /> [![(A) Database to artifact](https://github.com/connectci-platform/portal/actions/workflows/backupfiles.yml/badge.svg)](https://github.com/connectci-platform/portal/actions/workflows/backupfiles.yml)                                                                                                                                                            | Daily in the early morning     | This pulls the files from dev, cleans out the private directory, and adds them to an artifact. These can then be used on the local version of the site.                                                                                                                                                                                                                                                                                       |
-| (M) Cypress Tests <br /> [![(M) Cypress Tests](https://github.com/connectci-platform/portal/actions/workflows/cypress.yml/badge.svg)](https://github.com/connectci-platform/portal/actions/workflows/cypress.yml)                                                                                                                                                                               | PR, Merge group, Manual        | Runs Cypress E2E tests against all sites (accessmatch, ccmnet, connectci, crct, campuschampions, coco, greatplains, kyct, nect, ondemand). Also runs axe accessibility tests when ```#a11y``` is in the commit/PR. Can specify which sites to test and database branch via manual dispatch.                                                                                                                                                  |
+| (A) Files to R2 <br /> [![(A) Files to R2](https://github.com/connectci-platform/portal/actions/workflows/backupfiles.yml/badge.svg)](https://github.com/connectci-platform/portal/actions/workflows/backupfiles.yml)                                                                                                                                                            | Daily in the early morning, Manual | This pulls the files from dev, cleans out the private directory, and uploads them to the private Cloudflare R2 bucket as `files/latest.tar.gz`. Runs only on main, since there is one shared copy; a manual run from another branch must check `allow_branch` and overwrites that copy. These are used by the Cypress workflow and pulled by `robo cf:pullfiles`.                                                                                                                                                                                                                                                                                       |
+| (M) Cypress Tests <br /> [![(M) Cypress Tests](https://github.com/connectci-platform/portal/actions/workflows/cypress.yml/badge.svg)](https://github.com/connectci-platform/portal/actions/workflows/cypress.yml)                                                                                                                                                                               | PR, Merge group, Manual        | Runs Cypress E2E tests against all sites (accessmatch, ccmnet, connectci, crct, campuschampions, coco, greatplains, kyct, nect, ondemand). Also runs axe accessibility tests when ```#a11y``` is in the commit/PR. Can specify which sites to test and a database dump URL via manual dispatch (blank uses the R2 backup).                                                                                                                                                  |
 | (M) PHPUnit Tests <br /> [![(M) PHPUnit Tests](https://github.com/connectci-platform/portal/actions/workflows/phpunit.yml/badge.svg)](https://github.com/connectci-platform/portal/actions/workflows/phpunit.yml)                                                                                                                                                                               | PR, Manual                     | Runs the PHPUnit kernel and unit tests for custom modules. Manual dispatch accepts a `@group` filter to scope which tests run.                                                                                                                                                                                                                                                                                                             |
 | (A) Weekly sitemap health check <br /> [![(A) Weekly sitemap health check](https://github.com/connectci-platform/portal/actions/workflows/sitemap-check.yml/badge.svg)](https://github.com/connectci-platform/portal/actions/workflows/sitemap-check.yml)                                                                                                                                       | Weekly on Mon.                 | Scheduled health check of the site's sitemap.                                                                                                                                                                                                                                                                                                                                                                                                |
 | (A) Delete Multidev on PR close <br /> [![(A) Delete Multidev site on PR close](https://github.com/connectci-platform/portal/actions/workflows/prdelete.yml/badge.svg)](https://github.com/connectci-platform/portal/actions/workflows/prdelete.yml)                                                                                                                                             | PR close                       | Deletes the Pantheon multidev environment when an md- branch PR is closed. Recreates the md-dev branch from main if that branch's PR is closed.                                                                                                                                                                                                                                                                                             |
 | (AM) Security Updates <br /> [![(AM) Security Updates](https://github.com/connectci-platform/portal/actions/workflows/secupdates.yml/badge.svg)](https://github.com/connectci-platform/portal/actions/workflows/secupdates.yml)                                                                                                                                                                  | Weekly on Wed, Manual          | Runs ```composer audit``` to check for security updates and triggers the Composer Updates workflow for each package with a security advisory.                                                                                                                                                                                                                                                                                                |
 | (M) Composer Updates <br /> [![(M) Composer Updates](https://github.com/connectci-platform/portal/actions/workflows/updates.yml/badge.svg)](https://github.com/connectci-platform/portal/actions/workflows/updates.yml)                                                                                                                                                                         | Manual                         | You specify the module or library name for the input box and click run. This will build the site, update the module and run the proper drush commands, and lastly run the Cypress tests. If all runs well, the updated composer.lock file will be committed to a branch named after the update and then a pull request will be created.                                                                                                       |
-| (M) Create Release <br /> [![(A) Database to artifact](https://github.com/connectci-platform/portal/actions/workflows/releases.yml/badge.svg)](https://github.com/connectci-platform/portal/actions/workflows/releases.yml)                                                                                                                                                                     | Manual                         | Writes release notes from the PRs that reached main since the last tag and their Jira tickets (see Release notes below). With the default `auto` version it bumps minor when a feature shipped and patch otherwise; type a version to override. `dry_run` writes the notes and version to the run summary and stops. Otherwise terminus deploys to test, runs ```drush deploy``` there, and the tag and release are created only if that succeeds.                                                                                                                                                                                                 |
+| (M) Create Release <br /> [![(M) Create Release](https://github.com/connectci-platform/portal/actions/workflows/releases.yml/badge.svg)](https://github.com/connectci-platform/portal/actions/workflows/releases.yml)                                                                                                                                                                     | Manual                         | Writes release notes from the PRs that reached main since the last tag and their Jira tickets (see Release notes below). With the default `auto` version it bumps minor when a feature shipped and patch otherwise; type a version to override. `dry_run` writes the notes and version to the run summary and stops. Otherwise terminus deploys to test, runs ```drush deploy``` there, and the tag and release are created only if that succeeds.                                                                                                                                                                                                 |
 | (M) Release notes tests <br /> [![(M) Release notes tests](https://github.com/connectci-platform/portal/actions/workflows/release-notes-tests.yml/badge.svg)](https://github.com/connectci-platform/portal/actions/workflows/release-notes-tests.yml) | PR touching the release notes scripts | Runs the PHPUnit tests for `.github/scripts/release-notes`. |
 | (M) Deploy to Prod  <br /> [![(M) Deploy to Prod](https://github.com/connectci-platform/portal/actions/workflows/deployprod.yml/badge.svg)](https://github.com/connectci-platform/portal/actions/workflows/deployprod.yml)                                                                                                                                                                      | Manual                         | Builds the site from main and deploys the built artifact to the Pantheon live (production) environment via terminus, then runs ```drush deploy``` on live. The job fails if drush deploy fails.                                                                                                                                                                                                                                                                                                                         |
 
 `drush deploy` (updb, cim, cache rebuild, deploy hooks) runs from these actions, not from a Pantheon Quicksilver hook, because Pantheon stops Quicksilver scripts after 120 seconds. A deploy started from the Pantheon dashboard, or a multidev created there instead of with `robo pmd:create`, gets the code but not the database updates or config import. Follow it with `terminus remote:drush <site>.<env> -- deploy -y`. If a drush deploy fails partway through the database updates, the site stays in maintenance mode. Check `updatedb:status` and `config:status`, then turn it off with `terminus remote:drush <site>.<env> -- state:set system.maintenance_mode 0 --input-format=integer`.
+
+### Composer pin check
+
+During a ticket you may pin a custom module to its feature branch in `composer.json` (for example `"connectci/access": "dev-d8-2865-login-lock"`). The `(M) Composer pins` workflow fails a PR into md-dev or main when a custom module's version in `composer.json` differs from the base branch, so a pin can't reach the base by accident. To fix it, merge the module PR first, then run `vendor/bin/robo gh:unpin --base=<md-dev|main>` and commit `composer.json` and `composer.lock`. The command warns if a pinned branch still has commits that aren't in the base version. For an intentional change (such as moving to a new major branch), add the `pin-change-ok` label to the PR. The md-dev → main PR compares against main, so it needs the label too.
 
 ### Release notes
 
@@ -294,7 +382,18 @@ Each release's notes are built by `.github/scripts/release-notes/release-notes.p
    cd portal
    ```
 
-2. **Start DDEV and setup the site:**
+2. **Add your backup credentials:**
+
+   The database and files backups live in a private Cloudflare R2 bucket. Ask the team lead for your personal read-only R2 key, then add it to `.ddev/.env` (gitignored; never commit it):
+   ```bash
+   R2_ACCESS_KEY_ID=...
+   R2_SECRET_ACCESS_KEY=...
+   R2_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
+   R2_BUCKET=connectci-backups
+   ```
+   If DDEV is already running, run `ddev restart` so the container picks them up (this also installs `awscli`). `robo tree:new` copies `.ddev/.env` into new worktrees.
+
+3. **Start DDEV and setup the site:**
    ```bash
    vendor/bin/robo ddevsetup [GITHUB_TOKEN] [AMP_UID]
    ```
@@ -302,12 +401,17 @@ Each release's notes are built by `.github/scripts/release-notes/release-notes.p
    Or setup manually:
    ```bash
    ddev start
-   ddev exec vendor/bin/robo gh:pulldb
-   ddev exec vendor/bin/robo gh:pullfiles
+   vendor/bin/robo cf:pulldb
+   vendor/bin/robo cf:pullfiles
    ddev exec vendor/bin/robo did
    ```
 
-3. **Access the site:**
+   If a download fails:
+   - `aws` not found: run `ddev restart` so `awscli` is installed.
+   - Missing or invalid `R2_*` values: fix `.ddev/.env`, then `ddev restart`.
+   - Object not found: check that the latest [(A) Database to R2](https://github.com/connectci-platform/portal/actions/workflows/backupdb.yml) / [(A) Files to R2](https://github.com/connectci-platform/portal/actions/workflows/backupfiles.yml) run on main succeeded.
+
+4. **Access the site:**
    - Main site: https://cyberteam-drupal.ddev.site
    - All configured domains:
      - https://accessmatch.ddev.site

@@ -563,11 +563,13 @@ display:
                   placeholder_text: ''
                   collapsible: false
                   is_secondary: false
+                  no_reset: false
               webform_submission_value_1:
                 plugin_id: default
                 advanced:
                   collapsible: false
                   is_secondary: false
+                  no_reset: false
       access:
         type: none
         options: {  }

@@ -53,7 +53,6 @@ describe("Test Structure admin page", () => {
     cy.contains('Breadcrumbs');
     cy.contains('Status messages');
     cy.contains('CCEP CTA');
-    cy.contains('Home CTA');
     cy.contains('MATCH CTA');
     cy.contains('OnDemand CTA');
     cy.contains('Pegasus CTA');

@@ -29,6 +29,9 @@ module.exports = defineConfig({
     experimentalStudio: true,
     viewportWidth: 1440,
     viewportHeight: 900,
+    // Default Admin's sticky table headers and the Navigation top bar cover
+    // elements that Cypress scrolls to the top of the viewport.
+    scrollBehavior: 'center',
 
     setupNodeEvents(on, config) {
       // implement node event listeners here
@@ -533,6 +536,19 @@ module.exports = defineConfig({
           return null;
         }
       });
+
+      // The run date (YYYY-MM-DD, UTC) that every generated event date is an
+      // offset from. It is computed once per run so specs agree even if the
+      // run crosses midnight. Override it with CYPRESS_RUN_DATE, e.g. a date a
+      // year out to prove no spec depends on a fixed date. Read dates with
+      // eventDate() / anonEventDate() from support/event-dates.js.
+      if (!config.env.RUN_DATE) {
+        config.env.RUN_DATE = new Date().toISOString().slice(0, 10);
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(config.env.RUN_DATE)
+        || Number.isNaN(Date.parse(`${config.env.RUN_DATE}T00:00:00Z`))) {
+        throw new Error(`RUN_DATE must be a valid YYYY-MM-DD date, got "${config.env.RUN_DATE}"`);
+      }
 
       return config;
     },

@@ -56,7 +56,7 @@ elements: |-
     '#title': Tags
     '#multiple': true
     '#placeholder': 'Start typing the name of your tag'
-    '#select2': true
+    '#choices': true
     '#required': true
     '#label_attributes':
       class:
@@ -69,7 +69,7 @@ elements: |-
     '#title': 'If you are an ACCESS RP, select one (or more) related CiDeR resources '
     '#multiple': true
     '#placeholder': 'Start typing the name of your resource'
-    '#select2': true
+    '#choices': true
     '#label_attributes':
       class:
         - font-extrabold

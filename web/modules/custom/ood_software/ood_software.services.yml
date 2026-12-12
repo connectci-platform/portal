@@ -33,7 +33,7 @@ services:
 
   ood_software.review_page_breadcrumb:
     class: Drupal\ood_software\Breadcrumb\ReviewPageBreadcrumbBuilder
-    arguments: ['@current_user', '@entity_type.manager', '@request_stack', '@?easy_breadcrumb.breadcrumb']
+    arguments: ['@current_user', '@entity_type.manager', '@request_stack', '@?easy_breadcrumb.breadcrumb', '@ood_software.review_assignment']
     tags:
       # Above easy_breadcrumb (1003), which applies to every route and would
       # otherwise print its path-derived trail here.
@@ -59,6 +59,11 @@ services:
   ood_software.in_place_saver:
     class: Drupal\ood_software\Service\InPlaceSaver
     arguments: ['@entity_type.manager']
+
+  # Review saves on the review's own revision, so its paragraphs aren't copied.
+  ood_software.review_saver:
+    class: Drupal\ood_software\Service\ReviewSaver
+    arguments: ['@datetime.time', '@current_user', '@logger.factory']
 
   ood_software.review_seeder:
     class: Drupal\ood_software\Service\AppverseReviewSeeder
@@ -110,8 +115,25 @@ services:
   # (appverse-planning#29, #30, #32).
   ood_software.review_decision_applier:
     class: Drupal\ood_software\Service\ReviewDecisionApplier
-    arguments: ['@entity_type.manager', '@current_user', '@datetime.time', '@messenger', '@ood_software.repo_member_apps', '@content_moderation.moderation_information', '@ood_software.repo_notifier', '@config.factory', '@logger.factory', '@database', '@lock', '@date.formatter']
+    arguments: ['@entity_type.manager', '@current_user', '@datetime.time', '@messenger', '@ood_software.repo_member_apps', '@content_moderation.moderation_information', '@ood_software.repo_notifier', '@config.factory', '@logger.factory', '@database', '@lock', '@date.formatter', '@ood_software.review_saver']
   ood_software.review_node_page_redirect:
     class: Drupal\ood_software\EventSubscriber\ReviewNodePageRedirectSubscriber
+    tags:
+      - { name: event_subscriber }
+
+  # Who is an Appverse contributor: the block list and the badge (D8-3133).
+  ood_software.appverse_contributors:
+    class: Drupal\ood_software\Service\AppverseContributors
+    arguments: ['@database']
+
+  # Only a user's own My Appverse hub, or any hub for administer appverse
+  # content (D8-2882). The route subscriber adds this requirement to
+  # view.my_appverse.page_user alongside the view's access content check.
+  ood_software.my_appverse_hub_access:
+    class: Drupal\ood_software\Access\MyAppverseHubAccessCheck
+    tags:
+      - { name: access_check, applies_to: _ood_software_my_appverse_hub }
+  ood_software.my_appverse_hub_route_subscriber:
+    class: Drupal\ood_software\Routing\MyAppverseHubRouteSubscriber
     tags:
       - { name: event_subscriber }

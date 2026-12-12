@@ -59,6 +59,18 @@ describe('Badge CSV Lifecycle — open_ondemand_badges / GOOD26', () => {
     // Wait for AJAX to complete and repopulate badge dropdown.
     cy.wait('@vocabAjax');
 
+    // cy.wait() resolves when the response arrives, but Drupal swaps in the
+    // new badge dropdown afterwards, while it applies the AJAX commands.
+    // The default vocabulary option list can already contain the badge
+    // term, so selecting before the swap lets it reset the choice to
+    // "- Select -". Drupal clears ajax.ajaxing only after every command
+    // has run, so wait for that.
+    cy.window().should((win) => {
+      const busy = (win.Drupal.ajax.instances || [])
+        .some((instance) => instance && instance.ajaxing);
+      expect(busy, 'Drupal AJAX still in progress').to.be.false;
+    });
+
     // Now select the GOOD26 badge term from the refreshed dropdown.
     // After AJAX, Drupal increments the element ID, so use the wrapper.
     // Wait for the GOOD26 option specifically — length.gt(1) can match
@@ -68,6 +80,8 @@ describe('Badge CSV Lifecycle — open_ondemand_badges / GOOD26', () => {
       .contains(BADGE_TERM)
       .should('exist');
     cy.get('#badge-term-wrapper select').select(BADGE_TERM);
+    cy.get('#badge-term-wrapper select option:selected')
+      .should('have.text', BADGE_TERM);
 
     // Upload CSV fixture.
     cy.get('#edit-csv-file').selectFile('cypress/fixtures/badge-test.csv');
@@ -160,8 +174,8 @@ describe('Badge CSV Lifecycle — open_ondemand_badges / GOOD26', () => {
       } else {
         expect(status, 'Cherry Tart row exists in pending').to.eq('pending');
         cy.visit('/admin/people/badge-assignments');
-        cy.contains('a', 'Delete').should('exist');
-        cy.contains('a', 'Delete').first().click();
+        cy.get('main').contains('a', 'Delete').should('exist');
+        cy.get('main').contains('a', 'Delete').first().click();
         cy.get('.messages--status').should('contain', 'Pending row deleted');
       }
     });

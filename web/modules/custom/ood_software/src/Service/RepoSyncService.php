@@ -92,10 +92,11 @@ class RepoSyncService {
    * Save a node the sync wrote.
    *
    * Background syncs save in place; attended ones (the add form, Resync) are
-   * editorial and make a revision as before.
+   * editorial and make a revision as before, unless a review is pending on
+   * the node: a new default revision would bury it.
    */
   protected function persist(NodeInterface $node): void {
-    if ($this->background) {
+    if ($this->background || $this->inPlaceSaver->hasForwardRevision($node)) {
       $this->inPlaceSaver->save($node);
       return;
     }
@@ -772,11 +773,9 @@ class RepoSyncService {
       }
     }
     $rootInline = is_array($entry) ? $entry : [];
-    // array_replace lets root-inline override per-subpath. Drop the
-    // structural 'path' key from the merged layer — it identifies the
-    // subpath, not an app field.
-    $appverseLayer = array_replace($perSubpathAppverse, $rootInline);
-    unset($appverseLayer['path']);
+    // Root-inline overrides per-subpath, as the Add Repo preview reads it;
+    // see AppverseLayer::merge() for the title rules.
+    $appverseLayer = AppverseLayer::merge($perSubpathAppverse, $rootInline, $subpath, AppverseLayer::manifestName($files['manifestYml'] ?? NULL));
 
     // Repo-level maintainer inheritance (monorepo apps[] path only).
     // Rule: inherit the ENTIRE root-level maintainer mapping ONLY when the

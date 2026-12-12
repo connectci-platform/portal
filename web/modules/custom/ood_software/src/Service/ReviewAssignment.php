@@ -2,27 +2,38 @@
 
 namespace Drupal\ood_software\Service;
 
+use Drupal\Core\Access\AccessResult;
+use Drupal\Core\Access\AccessResultInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Logger\LoggerChannelFactoryInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\node\NodeInterface;
+use Drupal\user\UserInterface;
 
 /**
  * Who reviews a repo (appverse-planning#33).
  *
  * The assignee lives on the repo, not on each review, so a repo can be
  * assigned while it waits for its AI report and keeps its reviewer across
- * rounds; who decided each round is the review's decision_sent_by. Only
- * Only appverse_pm can be assigned (the field's handler). Administrators were
- * offered too, which put people who do not review into the picker
- * (appverse-planning#33, #55); the field's declared dependencies already
- * listed appverse_pm alone.
+ * rounds; who decided each round is the review's decision_sent_by. Any active
+ * user can be assigned, except the repo's own owner (D8-3095). reviewers() is
+ * only the shortlist of appverse_pm users the hub picker and the Views filter
+ * offer (appverse-planning#33, #55).
+ *
+ * A review is worked by anyone with the "administer appverse content"
+ * permission, or by the repo's assigned reviewer (canReview()). Only users
+ * with the permission can change the assignee (canAssign()).
  */
 final class ReviewAssignment {
 
   const FIELD = 'field_repo_assigned_reviewer';
 
   const ROLES = ['appverse_pm'];
+
+  /**
+   * The permission that reviews any repo and changes who reviews it.
+   */
+  const PERMISSION = 'administer appverse content';
 
   /**
    * The reviewers list, built once per request (a hub page renders one picker
@@ -53,8 +64,67 @@ final class ReviewAssignment {
   }
 
   /**
-   * The people who can be assigned: active users with a reviewer role,
-   * uid => display name, by name.
+   * Whether the account can work the review of the given review or repo.
+   *
+   * The permission, or being the repo's assigned reviewer while not its owner
+   * (D8-3095). The result varies by user and depends on the repo, so a
+   * reassignment (a repo save) invalidates it.
+   *
+   * @param \Drupal\Core\Session\AccountInterface $account
+   *   The account asking.
+   * @param \Drupal\node\NodeInterface $node
+   *   An appverse_review (its repo is resolved) or an appverse_repo.
+   */
+  public function canReview(AccountInterface $account, NodeInterface $node): AccessResultInterface {
+    $repo = $node;
+    if ($node->bundle() === 'appverse_review') {
+      $repo = $node->hasField('field_arv_repo') ? $node->get('field_arv_repo')->entity : NULL;
+    }
+    $repo = $repo instanceof NodeInterface && $repo->bundle() === 'appverse_repo' ? $repo : NULL;
+
+    if ($account->hasPermission(self::PERMISSION)) {
+      $result = AccessResult::allowed();
+    }
+    else {
+      $assignee = $repo ? $this->assignee($repo) : NULL;
+      if ($repo && $account->isAuthenticated() && $assignee
+        && (int) $account->id() === (int) $assignee->id()
+        && (int) $account->id() !== (int) $repo->getOwnerId()) {
+        $result = AccessResult::allowed();
+      }
+      else {
+        $result = AccessResult::forbidden('Only reviewers and the repo\'s assigned reviewer can work a review.');
+      }
+    }
+    $result->cachePerPermissions()->cachePerUser()->addCacheableDependency($node);
+    if ($repo) {
+      $result->addCacheableDependency($repo);
+    }
+    return $result;
+  }
+
+  /**
+   * Whether the account can change a repo's reviewer.
+   */
+  public function canAssign(AccountInterface $account): bool {
+    return $account->hasPermission(self::PERMISSION);
+  }
+
+  /**
+   * Whether a user can be the repo's reviewer: active, and not its owner.
+   */
+  public function canBeAssigned(int $uid, NodeInterface $repo): bool {
+    if ($uid <= 0 || $uid === (int) $repo->getOwnerId()) {
+      return FALSE;
+    }
+    $user = $this->entityTypeManager->getStorage('user')->load($uid);
+    return $user instanceof UserInterface && $user->isActive() && !$user->isAnonymous();
+  }
+
+  /**
+   * The shortlist the hub picker offers.
+   *
+   * Active users with a reviewer role, uid => display name, by name.
    *
    * @return array<int, string>
    *   Display names by user id.
@@ -98,7 +168,12 @@ final class ReviewAssignment {
    *   FALSE when the user cannot be assigned or nothing changed.
    */
   public function assign(NodeInterface $repo, ?int $uid): bool {
-    if ($uid !== NULL && !isset($this->reviewers()[$uid])) {
+    // Only a repo carries the field. Before D8-3095 the reviewer-role check
+    // refused most callers before this mattered; now any active user passes.
+    if (!$repo->hasField(self::FIELD)) {
+      return FALSE;
+    }
+    if ($uid !== NULL && !$this->canBeAssigned($uid, $repo)) {
       return FALSE;
     }
     $current = $this->assignee($repo);

@@ -338,8 +338,9 @@ display:
                   collapsible: false
                   collapsible_disable_automatic_open: false
                   is_secondary: false
+                  no_reset: false
               moderation_state:
-                plugin_id: bef_select2
+                plugin_id: choices
                 advanced:
                   sort_options: false
                   placeholder_text: '- Any -'
@@ -349,8 +350,9 @@ display:
                   collapsible: false
                   collapsible_disable_automatic_open: false
                   is_secondary: false
+                  no_reset: false
               ood_ai_report:
-                plugin_id: bef_select2
+                plugin_id: choices
                 advanced:
                   sort_options: false
                   placeholder_text: '- Any -'
@@ -360,8 +362,9 @@ display:
                   collapsible: false
                   collapsible_disable_automatic_open: false
                   is_secondary: false
+                  no_reset: false
               ood_assigned_reviewer:
-                plugin_id: bef_select2
+                plugin_id: choices
                 advanced:
                   sort_options: false
                   placeholder_text: '- Any -'
@@ -371,8 +374,9 @@ display:
                   collapsible: false
                   collapsible_disable_automatic_open: false
                   is_secondary: false
+                  no_reset: false
               field_repo_organization_target_id:
-                plugin_id: bef_select2
+                plugin_id: choices
                 advanced:
                   sort_options: false
                   placeholder_text: '- Any -'
@@ -382,8 +386,9 @@ display:
                   collapsible: false
                   collapsible_disable_automatic_open: false
                   is_secondary: false
+                  no_reset: false
               ood_repo_software_used:
-                plugin_id: bef_select2
+                plugin_id: choices
                 advanced:
                   sort_options: false
                   placeholder_text: '- Any -'
@@ -393,8 +398,9 @@ display:
                   collapsible: false
                   collapsible_disable_automatic_open: false
                   is_secondary: false
+                  no_reset: false
               field_repo_validation_st_value:
-                plugin_id: bef_select2
+                plugin_id: choices
                 advanced:
                   sort_options: false
                   placeholder_text: '- Any -'
@@ -404,6 +410,7 @@ display:
                   collapsible: false
                   collapsible_disable_automatic_open: false
                   is_secondary: false
+                  no_reset: false
               uid:
                 plugin_id: default
                 advanced:
@@ -411,6 +418,7 @@ display:
                   collapsible: false
                   collapsible_disable_automatic_open: false
                   is_secondary: false
+                  no_reset: false
       access:
         type: perm
         options:
@@ -890,6 +898,7 @@ display:
         arguments: false
         path: false
       relationships: {  }
+      display_comment: "Owner-only access is enforced by MyAppverseHubAccessCheck on this page's route (D8-2882). Keep use_ajax off: AJAX requests go through /views/ajax and skip that check."
       display_extenders: {  }
       path: user/%user/my-appverse
     cache_metadata:

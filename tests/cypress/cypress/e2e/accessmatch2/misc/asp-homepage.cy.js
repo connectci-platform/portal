@@ -1,43 +1,26 @@
 /*
-    This test is specifically focused on the ASP Homepage tested for an unauthenticated user.
-    This test checks for major functions like:
-
-    Announcements and Events block,
-    Call to actions,
-    Search Access
-
+    This test is specifically focused on the "Find the right resource and get to
+    work" cards in the body of the ASP Homepage (/support-home), tested for an
+    unauthenticated user. The hero search, events and announcements band and
+    researcher stories are covered by the accessmatch1/support-home-*.cy.js
+    tests.
 */
-describe("Unauthenticated user tests the ASP Homepage", () => {
-  it("Should test the ASP Homepage for unauthenticated user", () => {
-    cy.visit("/");
+describe("Unauthenticated user tests the ASP Homepage resource cards", () => {
+  it("Should link the ARA and SDS cards to their destinations", () => {
+    cy.visit("/support-home");
 
-    //Announcements block section
-    cy.get(".block-views-blockaccess-news-latest-news-block").contains(
-      "Announcements"
-    );
-    cy.get(".block-views-blockaccess-news-latest-news-block").contains(
-      "See all"
+    cy.contains("h2", "Find the right resource and get to work").should(
+      "be.visible"
     );
 
-    //Events block section
-    cy.get(
-      ".block-views-blockrecurring-events-event-instances-latest-events-block"
-    ).contains("Training and Events");
-    cy.get(
-      ".block-views-blockrecurring-events-event-instances-latest-events-block"
-    ).contains("See all");
-
-    //Search Access block section and button destination
-    cy.get(":nth-child(1) > .mt-0").contains("Search ACCESS");
-
-    cy.get(".clearfix > .grid > :nth-child(1) > .btn")
-      .contains("Search")
-      .should("have.attr", "href", "/find");
-
-    //Call to action function
-    cy.verifyCallToActionBlock(
-      "/",
-      "Explore the SDS",
+    cy.contains("a", "Try the ARA", { matchCase: false }).should(
+      "have.attr",
+      "href",
+      "https://ara.access-ci.org/"
+    );
+    cy.contains("a", "Explore the SDS", { matchCase: false }).should(
+      "have.attr",
+      "href",
       "https://sds.access-ci.org/"
     );
   });

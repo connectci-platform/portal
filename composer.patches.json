@@ -13,6 +13,9 @@
         "drupal/mgv": {
             "current domain name": "patches/currentdomainname.patch"
         },
+        "drupal/jsonapi_views": {
+            "ViewsResource fatals (500) when the view preview is NULL, e.g. a contextual argument fails validation (regression from #3202583 in 1.2.0)": "patches/jsonapi_views-null-view-preview.patch"
+        },
         "drupal/views_data_export": {
             "Attach views_data_export JavaScript library": "https://www.drupal.org/files/issues/2023-06-01/views_data_export-3189760-22.patch"
         },
