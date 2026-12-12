@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "d2923c958ae9947a1cabf5a326fbb6d8",
+    "content-hash": "d4957d1632d2b588064b59fb1362c4d4",
     "packages": [
         {
             "name": "access/drupal_seamless_cilogon",
@@ -9868,17 +9868,17 @@
         },
         {
             "name": "drupal/views_contextual_filters_or",
-            "version": "1.8.0",
+            "version": "1.9.0",
             "source": {
                 "type": "git",
                 "url": "https://git.drupalcode.org/project/views_contextual_filters_or.git",
-                "reference": "8.x-1.8"
+                "reference": "8.x-1.9"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://ftp.drupal.org/files/projects/views_contextual_filters_or-8.x-1.8.zip",
-                "reference": "8.x-1.8",
-                "shasum": "46263e037ba5de05624755b5128f6c7c9efae1cb"
+                "url": "https://ftp.drupal.org/files/projects/views_contextual_filters_or-8.x-1.9.zip",
+                "reference": "8.x-1.9",
+                "shasum": "309ace0a760e080127afdf8eeb89c7a741240d68"
             },
             "require": {
                 "drupal/core": "^10 || ^11 || ^12"
@@ -9889,8 +9889,8 @@
             "type": "drupal-module",
             "extra": {
                 "drupal": {
-                    "version": "8.x-1.8",
-                    "datestamp": "1794539256",
+                    "version": "8.x-1.9",
+                    "datestamp": "1796671751",
                     "security-coverage": {
                         "status": "covered",
                         "message": "Covered by Drupal's security advisory policy"
@@ -9913,10 +9913,13 @@
             ],
             "description": "Modify views query to support OR conditions for contextual filters.",
             "homepage": "https://www.drupal.org/project/views_contextual_filters_or",
+            "keywords": [
+                "Minimally maintained"
+            ],
             "support": {
                 "source": "https://git.drupalcode.org/project/views_contextual_filters_or"
             },
-            "published-time": "2026-11-13T03:07:15+00:00"
+            "published-time": "2026-12-07T19:28:50+00:00"
         },
         {
             "name": "drupal/views_data_export",
