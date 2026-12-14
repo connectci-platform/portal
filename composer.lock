@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "b0821ea4111da1081d74849e5a9930b1",
+    "content-hash": "5af77684ed8beee720f2d9f7f59c322c",
     "packages": [
         {
             "name": "access/drupal_seamless_cilogon",
@@ -3484,17 +3484,17 @@
         },
         {
             "name": "drupal/domain",
-            "version": "3.0.2",
+            "version": "3.0.3",
             "source": {
                 "type": "git",
                 "url": "https://git.drupalcode.org/project/domain.git",
-                "reference": "3.0.2"
+                "reference": "3.0.3"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://ftp.drupal.org/files/projects/domain-3.0.2.zip",
-                "reference": "3.0.2",
-                "shasum": "560696ce81d8f4295bc5b2a8183cb34b7fd4a1fd"
+                "url": "https://ftp.drupal.org/files/projects/domain-3.0.3.zip",
+                "reference": "3.0.3",
+                "shasum": "c34cf64b0bc8657191fc9a4973db63ab1c79909b"
             },
             "require": {
                 "drupal/core": "^10.2 || ^11"
@@ -3506,8 +3506,8 @@
             "type": "drupal-module",
             "extra": {
                 "drupal": {
-                    "version": "3.0.2",
-                    "datestamp": "1792605761",
+                    "version": "3.0.3",
+                    "datestamp": "1797035201",
                     "security-coverage": {
                         "status": "covered",
                         "message": "Covered by Drupal's security advisory policy"
@@ -3542,9 +3542,14 @@
             ],
             "description": "Creates domain records within a Drupal installation.",
             "homepage": "https://www.drupal.org/project/domain",
+            "keywords": [
+                "Access control",
+                "Actively maintained"
+            ],
             "support": {
                 "source": "https://git.drupalcode.org/project/domain"
-            }
+            },
+            "published-time": "2026-12-12T00:26:21+00:00"
         },
         {
             "name": "drupal/domain_access",
@@ -3852,17 +3857,17 @@
         },
         {
             "name": "drupal/domain_theme_switch",
-            "version": "3.0.5",
+            "version": "3.0.6",
             "source": {
                 "type": "git",
                 "url": "https://git.drupalcode.org/project/domain_theme_switch.git",
-                "reference": "3.0.5"
+                "reference": "3.0.6"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://ftp.drupal.org/files/projects/domain_theme_switch-3.0.5.zip",
-                "reference": "3.0.5",
-                "shasum": "1393465d3f38ca4228b7e48f1c0bef0ad189fdc1"
+                "url": "https://ftp.drupal.org/files/projects/domain_theme_switch-3.0.6.zip",
+                "reference": "3.0.6",
+                "shasum": "a0a186e7abbabcf322524bab40835ca47631d8ec"
             },
             "require": {
                 "drupal/core": "^10.2 || ^11",
@@ -3872,8 +3877,8 @@
             "type": "drupal-module",
             "extra": {
                 "drupal": {
-                    "version": "3.0.5",
-                    "datestamp": "1787184449",
+                    "version": "3.0.6",
+                    "datestamp": "1797070487",
                     "security-coverage": {
                         "status": "covered",
                         "message": "Covered by Drupal's security advisory policy"
@@ -3904,38 +3909,42 @@
             ],
             "description": "Theme switch for different domains.",
             "homepage": "https://drupal.org/project/domain_theme_switch",
+            "keywords": [
+                "Actively maintained",
+                "Developer tools"
+            ],
             "support": {
                 "source": "https://git.drupalcode.org/project/domain_theme_switch",
                 "issues": "https://www.drupal.org/project/issues/domain_theme_switch"
-            }
+            },
+            "published-time": "2026-12-12T10:14:27+00:00"
         },
         {
             "name": "drupal/easy_breadcrumb",
-            "version": "2.0.11",
+            "version": "2.0.13",
             "source": {
                 "type": "git",
                 "url": "https://git.drupalcode.org/project/easy_breadcrumb.git",
-                "reference": "2.0.11"
+                "reference": "2.0.13"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://ftp.drupal.org/files/projects/easy_breadcrumb-2.0.11.zip",
-                "reference": "2.0.11",
-                "shasum": "02ff0687f1d6d94238d3e47fdb6cb240fecf2626"
+                "url": "https://ftp.drupal.org/files/projects/easy_breadcrumb-2.0.13.zip",
+                "reference": "2.0.13",
+                "shasum": "4ffdc31c72e263dd6d43bc205decc07a13e17d12"
             },
             "require": {
-                "drupal/core": "^9.2 || ^10 || ^11"
+                "drupal/core": "^10.3 || ^11 || ^12"
             },
             "require-dev": {
-                "drupal/cva": "^1",
                 "drupal/mercury": "^1.0.5",
-                "drush/drush": "^13"
+                "drush/drush": "^13 || ^14"
             },
             "type": "drupal-module",
             "extra": {
                 "drupal": {
-                    "version": "2.0.11",
-                    "datestamp": "1791390966",
+                    "version": "2.0.13",
+                    "datestamp": "1797024872",
                     "security-coverage": {
                         "status": "covered",
                         "message": "Covered by Drupal's security advisory policy"
@@ -4004,10 +4013,15 @@
             ],
             "description": "Adds configuration to the system breadcrumbs.",
             "homepage": "https://www.drupal.org/project/easy_breadcrumb",
+            "keywords": [
+                "Actively maintained",
+                "Administration tools"
+            ],
             "support": {
                 "source": "https://git.drupalcode.org/project/easy_breadcrumb",
                 "issues": "https://www.drupal.org/project/issues/easy_breadcrumb"
-            }
+            },
+            "published-time": "2026-12-11T21:34:10+00:00"
         },
         {
             "name": "drupal/email_change_verification",
@@ -9730,17 +9744,17 @@
         },
         {
             "name": "drupal/views_bulk_operations",
-            "version": "4.4.9",
+            "version": "4.4.10",
             "source": {
                 "type": "git",
                 "url": "https://git.drupalcode.org/project/views_bulk_operations.git",
-                "reference": "4.4.9"
+                "reference": "4.4.10"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://ftp.drupal.org/files/projects/views_bulk_operations-4.4.9.zip",
-                "reference": "4.4.9",
-                "shasum": "462c9401ed32f77d5f38d0a5304782737c3d2ab3"
+                "url": "https://ftp.drupal.org/files/projects/views_bulk_operations-4.4.10.zip",
+                "reference": "4.4.10",
+                "shasum": "bb99cafc93b6244419f1eb6eb5901f4fd7394790"
             },
             "require": {
                 "drupal/core": "^10.3 || ^11"
@@ -9760,8 +9774,8 @@
             "type": "drupal-module",
             "extra": {
                 "drupal": {
-                    "version": "4.4.9",
-                    "datestamp": "1790863781",
+                    "version": "4.4.10",
+                    "datestamp": "1796996695",
                     "security-coverage": {
                         "status": "covered",
                         "message": "Covered by Drupal's security advisory policy"
@@ -9788,25 +9802,30 @@
             ],
             "description": "Adds an ability to perform bulk operations on selected entities from view results. Provides an API to create such operations.",
             "homepage": "https://www.drupal.org/project/views_bulk_operations",
+            "keywords": [
+                "Actively maintained",
+                "Administration tools"
+            ],
             "support": {
                 "source": "https://git.drupalcode.org/project/views_bulk_operations",
                 "issues": "https://www.drupal.org/project/issues/views_bulk_operations?version=any_4.",
                 "docs": "https://www.drupal.org/docs/contributed-modules/views-bulk-operations-vbo"
-            }
+            },
+            "published-time": "2026-12-11T13:44:34+00:00"
         },
         {
             "name": "drupal/views_contextual_filters_or",
-            "version": "1.8.0",
+            "version": "1.9.0",
             "source": {
                 "type": "git",
                 "url": "https://git.drupalcode.org/project/views_contextual_filters_or.git",
-                "reference": "8.x-1.8"
+                "reference": "8.x-1.9"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://ftp.drupal.org/files/projects/views_contextual_filters_or-8.x-1.8.zip",
-                "reference": "8.x-1.8",
-                "shasum": "46263e037ba5de05624755b5128f6c7c9efae1cb"
+                "url": "https://ftp.drupal.org/files/projects/views_contextual_filters_or-8.x-1.9.zip",
+                "reference": "8.x-1.9",
+                "shasum": "309ace0a760e080127afdf8eeb89c7a741240d68"
             },
             "require": {
                 "drupal/core": "^10 || ^11 || ^12"
@@ -9817,8 +9836,8 @@
             "type": "drupal-module",
             "extra": {
                 "drupal": {
-                    "version": "8.x-1.8",
-                    "datestamp": "1794539256",
+                    "version": "8.x-1.9",
+                    "datestamp": "1796671751",
                     "security-coverage": {
                         "status": "covered",
                         "message": "Covered by Drupal's security advisory policy"
@@ -9841,10 +9860,13 @@
             ],
             "description": "Modify views query to support OR conditions for contextual filters.",
             "homepage": "https://www.drupal.org/project/views_contextual_filters_or",
+            "keywords": [
+                "Minimally maintained"
+            ],
             "support": {
                 "source": "https://git.drupalcode.org/project/views_contextual_filters_or"
             },
-            "published-time": "2026-11-13T03:07:15+00:00"
+            "published-time": "2026-12-07T19:28:50+00:00"
         },
         {
             "name": "drupal/views_data_export",
@@ -12127,16 +12149,16 @@
         },
         {
             "name": "league/commonmark",
-            "version": "2.10.3",
+            "version": "2.10.12",
             "source": {
                 "type": "git",
                 "url": "https://github.com/thephpleague/commonmark.git",
-                "reference": "6efbd9c472b91db0a3350fcd601c8332c2382e1f"
+                "reference": "a5f8f142e6c17e01da2a1df5b4da00488cc77f47"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/thephpleague/commonmark/zipball/6efbd9c472b91db0a3350fcd601c8332c2382e1f",
-                "reference": "6efbd9c472b91db0a3350fcd601c8332c2382e1f",
+                "url": "https://api.github.com/repos/thephpleague/commonmark/zipball/a5f8f142e6c17e01da2a1df5b4da00488cc77f47",
+                "reference": "a5f8f142e6c17e01da2a1df5b4da00488cc77f47",
                 "shasum": ""
             },
             "require": {
@@ -12230,7 +12252,8 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-09-21T13:07:34+00:00"
+            "time": "2026-12-10T23:24:15+00:00",
+            "published-time": "2026-12-10T23:24:35+00:00"
         },
         {
             "name": "league/config",
@@ -19185,16 +19208,16 @@
         },
         {
             "name": "composer/composer",
-            "version": "2.11.3",
+            "version": "2.11.4",
             "source": {
                 "type": "git",
                 "url": "https://github.com/composer/composer.git",
-                "reference": "e4a580d4d41edb0eb5a470f441c9780ba49df75f"
+                "reference": "d55fa03e49a8196d671e0a2ad8358b642ae85f2e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/composer/composer/zipball/e4a580d4d41edb0eb5a470f441c9780ba49df75f",
-                "reference": "e4a580d4d41edb0eb5a470f441c9780ba49df75f",
+                "url": "https://api.github.com/repos/composer/composer/zipball/d55fa03e49a8196d671e0a2ad8358b642ae85f2e",
+                "reference": "d55fa03e49a8196d671e0a2ad8358b642ae85f2e",
                 "shasum": ""
             },
             "require": {
@@ -19284,7 +19307,7 @@
                 "irc": "ircs://irc.libera.chat:6697/composer",
                 "issues": "https://github.com/composer/composer/issues",
                 "security": "https://github.com/composer/composer/security/policy",
-                "source": "https://github.com/composer/composer/tree/2.11.3"
+                "source": "https://github.com/composer/composer/tree/2.11.4"
             },
             "funding": [
                 {
@@ -19296,8 +19319,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-24T09:14:18+00:00",
-            "published-time": "2026-11-24T09:17:33+00:00"
+            "time": "2026-12-09T15:36:26+00:00",
+            "published-time": "2026-12-09T16:14:09+00:00"
         },
         {
             "name": "composer/metadata-minifier",
