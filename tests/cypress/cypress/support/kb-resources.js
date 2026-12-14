@@ -138,6 +138,32 @@ export function approveSubmission(sid) {
 }
 
 /**
+ * Marks an existing resource submission as private with drush, leaving its
+ * other values as they are. The form cannot do this for an approved resource
+ * with no Affinity Group: the "private" box is hidden until an Affinity Group
+ * is chosen, and ticking "approved" disables the Affinity Group elements.
+ *
+ * @param {number} sid
+ *   Submission id returned by createKbResource().
+ *
+ * @returns {Cypress.Chainable}
+ */
+export function markSubmissionPrivate(sid) {
+  const id = Number(sid);
+  if (!Number.isInteger(id) || id <= 0) {
+    throw new Error(`markSubmissionPrivate: invalid submission id ${sid}`);
+  }
+  const php =
+    '$sub = \\Drupal\\webform\\Entity\\WebformSubmission::load(' + id + ');' +
+    '$sub->setElementData("private", 1); $sub->save(); print "done";';
+  return cy.drush("php:eval", [`'${php}'`]).then((result) => {
+    if (result.exitCode !== 0 || result.stdout.trim() !== "done") {
+      throw new Error(`markSubmissionPrivate failed: ${JSON.stringify(result)}`);
+    }
+  });
+}
+
+/**
  * Deletes the given webform submissions with drush, so a spec removes the
  * resources it created. Pass only submission ids captured at creation. Ids are
  * validated as positive integers before they reach the PHP snippet; undefined
