@@ -12,7 +12,7 @@ storage: folder
 folder: sites/default/config/live
 module:
   autoban: 0
-  autoban_ban: 0
+  autoban_advban: 0
   captcha: 0
   image_captcha: 0
   crawler_rate_limit: 0
