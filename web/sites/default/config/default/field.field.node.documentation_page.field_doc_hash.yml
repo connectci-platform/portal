@@ -1,0 +1,19 @@
+uuid: a29183dc-d86c-4678-8192-cea35ea6f959
+langcode: en
+status: true
+dependencies:
+  config:
+    - field.storage.node.field_doc_hash
+    - node.type.documentation_page
+id: node.documentation_page.field_doc_hash
+field_name: field_doc_hash
+entity_type: node
+bundle: documentation_page
+label: 'Doc hash'
+description: ''
+required: false
+translatable: false
+default_value: {  }
+default_value_callback: ''
+settings: {  }
+field_type: string

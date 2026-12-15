@@ -1,0 +1,23 @@
+uuid: 244f399f-cdbd-4af0-b37f-a4f5403c2a5c
+langcode: en
+status: true
+dependencies: {  }
+name: 'Documentation (imported)'
+format: documentation
+weight: 10
+filters:
+  filter_html:
+    id: filter_html
+    provider: filter
+    status: true
+    weight: -50
+    settings:
+      allowed_html: '<a href title> <em> <strong> <del> <blockquote> <code class="language-*"> <pre> <ul> <ol start> <li> <h2 id class="colored-square colored-square-orange"> <h3 id> <h4 id> <h5 id> <h6 id> <hr> <br> <p> <img src alt title> <table> <thead> <tbody> <tr> <th align> <td align> <input type checked disabled> <div class="overflow-x-auto">'
+      filter_html_help: false
+      filter_html_nofollow: false
+  filter_htmlcorrector:
+    id: filter_htmlcorrector
+    provider: filter
+    status: true
+    weight: 10
+    settings: {  }

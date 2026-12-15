@@ -1,0 +1,19 @@
+uuid: 77776641-f43a-4ed2-ac7c-fa0694639a63
+langcode: en
+status: true
+dependencies:
+  config:
+    - field.storage.node.field_doc_source
+    - node.type.documentation_page
+id: node.documentation_page.field_doc_source
+field_name: field_doc_source
+entity_type: node
+bundle: documentation_page
+label: 'Doc source'
+description: ''
+required: false
+translatable: false
+default_value: {  }
+default_value_callback: ''
+settings: {  }
+field_type: string
