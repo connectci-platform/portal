@@ -982,6 +982,9 @@ display:
               allow_secondary: false
               secondary_label: 'Advanced options'
               secondary_open: false
+              preserve_url_params: false
+              preserve_url_params_list: ''
+              custom_css_class: ''
             filter:
               combine:
                 plugin_id: default

@@ -1,5 +1,5 @@
 {
-    "_hash": "2def7bf80a762e9cb94e3dcad7c54a4d6fe689d7d71c4a2ba0700495d8be20d0",
+    "_hash": "7f8d61b2a4bbedf3e4b6194c6b22b296f50bbfaaec2d9f58cebbc0b59f36b80f",
     "patches": {
         "drupal/core": [
             {
@@ -226,7 +226,7 @@
                 "package": "drupal/better_exposed_filters",
                 "description": "Autosubmit: skip the blur-driven re-submit of an unchanged text field and the stale cursor restore that scrambles typing on AJAX views",
                 "url": "patches/bef-autosubmit-blur-resubmit-and-stale-cursor.patch",
-                "sha256": "72a413be57e157ab04dcee1405a1fc8bcd5753d03b65b95d36d841b01d4a602a",
+                "sha256": "920efc198ede4c391df8ab4e527b1c04902f3829f077d77e9ad5bca23cbbfca5",
                 "depth": 1,
                 "extra": {
                     "provenance": "patches-file:composer.patches.json"
