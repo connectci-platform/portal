@@ -1575,6 +1575,9 @@ display:
               secondary_label: 'More filters:'
               text_input_required: 'Select any filter and click on Apply to see results'
               text_input_required_format: basic_html
+              preserve_url_params: false
+              preserve_url_params_list: ''
+              custom_css_class: ''
             filter:
               webform_submission_value:
                 plugin_id: default
