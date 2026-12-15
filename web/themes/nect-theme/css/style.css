@@ -1506,7 +1506,7 @@ table.sticky-header th {
   display: inline-block;
   margin-right: 8px;
 }
-.type-outline > a, .coco #edit-card-filter--2 a {
+.type-outline > a, .coco #edit-card-filter--2 .bef-link {
   background-color: lavender;
   color: #1e1e99;
   padding: 3px 6px;
@@ -1519,11 +1519,15 @@ table.sticky-header th {
   border-radius: 12px;
   font-size: 0.8rem;
 }
-.coco .type-outline > a, .coco #edit-card-filter--2 a {
+.coco .type-outline > a, .coco #edit-card-filter--2 .bef-link {
   background-color: #781346;
   color: #ffffff;
 }
-.coco #edit-card-filter--2 a.bef-link--selected {
+.coco #edit-card-filter--2 .bef-link {
+  text-decoration: none;
+  cursor: pointer;
+}
+.coco #edit-card-filter--2 .bef-link.bef-link--selected {
   background-color: var(--primary);
 
 }
