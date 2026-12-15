@@ -55,7 +55,9 @@ hub_filters:
     js/appverse-hub-filters.js: {}
   dependencies:
     - core/drupal
+    - core/jquery
     - core/once
+    - choices_ui/choices
 
 appverse_doc_sidebar:
   version: 1.1

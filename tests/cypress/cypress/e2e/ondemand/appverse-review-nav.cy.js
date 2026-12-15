@@ -196,7 +196,7 @@ describe('Appverse hub filters and review header', () => {
       const states = [...options].filter((o) => o.value.startsWith('appverse_editorial-')).length;
       expect(states).to.be.greaterThan(1);
       cy.get('#edit-moderation-state').find('option:selected').should('have.length', states);
-      cy.get('.views-exposed-form .select2-selection__choice').filter(':visible').should('have.length.at.least', states);
+      cy.get('.views-exposed-form .choices__list--multiple .choices__item').filter(':visible').should('have.length.at.least', states);
       cy.get('.views-exposed-form input[type=submit]').first().click();
       cy.url().then((url) => {
         const count = (url.match(/moderation_state(%5B%5D|\[\])=appverse_editorial-/g) || []).length;
@@ -216,7 +216,7 @@ describe('Appverse hub filters and review header', () => {
     });
     cy.get('[data-select-clear="moderation_state"]').should('be.visible').click();
     cy.get('#edit-moderation-state').find('option:selected').should('have.length', 0);
-    cy.get('.appverse-hub-moderation .select2-selection__choice').should('not.exist');
+    cy.get('.appverse-hub-moderation .choices__list--multiple .choices__item').should('not.exist');
   });
 
   it('shows repos in every state after Clear and Apply (D8-2930)', () => {
@@ -258,7 +258,7 @@ describe('Appverse hub filters and review header', () => {
           cy.get('#edit-moderation-state').find(`option[value="${o.value}"]`).should('be.selected');
         });
         cy.get('#edit-moderation-state').find('option[value="needs_attention"]').should('not.be.selected');
-        cy.get('.appverse-hub-moderation .select2-selection__choice').filter(':visible')
+        cy.get('.appverse-hub-moderation .choices__list--multiple .choices__item').filter(':visible')
           .should('have.length.at.least', stateOptions.length);
       });
     });

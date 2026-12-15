@@ -15,17 +15,15 @@ export const AUTHENTICATED = ["authenticated@amptesting.com", "6%l7iF}6(4tI"];
 export const SKILL = { beginner: 304, intermediate: 305, advanced: 306 };
 
 /**
- * Chooses an Affinity Group in the select2 "associate with an Affinity Group"
- * control of the resource form. Its select2:select handler copies the choice
+ * Chooses an Affinity Group in the Choices.js "associate with an Affinity Group"
+ * control of the resource form. Its change handler copies the choice
  * into the hidden `affinity_group` element that the form submits.
  *
  * @param {string} title
  *   Title of the Affinity Group (the option label).
  */
 export function selectAffinityGroup(title) {
-  cy.get(".js-form-item-field-ag-nodes-select .select2-selection").click();
-  cy.get(".select2-container--open .select2-search__field").type(title);
-  cy.get(".select2-results__option--highlighted").contains(title).click();
+  cy.choicesPick(".js-form-item-field-ag-nodes-select select", title);
 }
 
 /**
@@ -43,7 +41,7 @@ export function selectAffinityGroup(title) {
  *   Tag spans to click, by the id suffix of `#tag-<slug>`. The form accepts
  *   at most six tags.
  * @param {string} [options.domain]
- *   Text typed into the domain select2, whose first match is chosen. "ACCESS"
+ *   Text typed into the domain Choices.js select, whose first match is chosen. "ACCESS"
  *   picks "ACCESS CSSN", which is the domain of accessmatch.ddev.site. Pass
  *   null to leave it alone: the domain select is only shown to administrators,
  *   so a non-admin submitter gets the current domain.
@@ -51,7 +49,7 @@ export function selectAffinityGroup(title) {
  *   Tick the "approved" box. Defaults to true.
  * @param {string} [options.affinityGroup]
  *   Title of the Affinity Group to choose in the "associate with an Affinity
- *   Group" select (a select2 listing the AGs of the current domain). Chosen
+ *   Group" select (a Choices.js select listing the AGs of the current domain). Chosen
  *   before "approved" is ticked, because ticking it disables the select.
  * @param {boolean} [options.private]
  *   Tick the "private" box, which keeps the resource off the public KB
@@ -101,9 +99,7 @@ export function createKbResource({
     cy.get(`#tag-${slug}`).click();
   });
   if (domain) {
-    cy.get(".form-item-domain")
-      .find(".select2-search__field")
-      .type(`${domain}{enter}`);
+    cy.choicesPick(".form-item-domain select", domain);
   }
   // Scoped to the webform: on themes with a header search form, that form
   // takes #edit-submit and the webform's button gets a suffixed id.
@@ -137,6 +133,32 @@ export function approveSubmission(sid) {
   return cy.drush("php:eval", [`'${php}'`]).then((result) => {
     if (result.exitCode !== 0 || result.stdout.trim() !== "done") {
       throw new Error(`approveSubmission failed: ${JSON.stringify(result)}`);
+    }
+  });
+}
+
+/**
+ * Marks an existing resource submission as private with drush, leaving its
+ * other values as they are. The form cannot do this for an approved resource
+ * with no Affinity Group: the "private" box is hidden until an Affinity Group
+ * is chosen, and ticking "approved" disables the Affinity Group elements.
+ *
+ * @param {number} sid
+ *   Submission id returned by createKbResource().
+ *
+ * @returns {Cypress.Chainable}
+ */
+export function markSubmissionPrivate(sid) {
+  const id = Number(sid);
+  if (!Number.isInteger(id) || id <= 0) {
+    throw new Error(`markSubmissionPrivate: invalid submission id ${sid}`);
+  }
+  const php =
+    '$sub = \\Drupal\\webform\\Entity\\WebformSubmission::load(' + id + ');' +
+    '$sub->setElementData("private", 1); $sub->save(); print "done";';
+  return cy.drush("php:eval", [`'${php}'`]).then((result) => {
+    if (result.exitCode !== 0 || result.stdout.trim() !== "done") {
+      throw new Error(`markSubmissionPrivate failed: ${JSON.stringify(result)}`);
     }
   });
 }

@@ -26,8 +26,7 @@ describe("Visitor tests 'Request a Group' page", () => {
     cy.contains('Email List or Contact');
     cy.contains('Provide a full URL to your email list or email contact for the Affinity');
     cy.get('input[name="affinity_group_name"]').type('TEST', { delay: 0 });
-    cy.get('.form-item-tags .select2-search__field').type('Login', { delay: 0 });
-    cy.get('li.select2-results__option').click();
+    cy.choicesPick('.form-item-tags select', 'Login');
     cy.get('textarea[name="short_description"]').type('TEST', { delay: 0 });
     cy.get('textarea[name="project_description"]').type('TEST', { delay: 0 });
     cy.get('input[name="op"]').contains('Submit').click();

@@ -16,11 +16,11 @@ dependencies:
     - field.field.node.appverse_software.field_tags
     - node.type.appverse_software
   module:
+    - choices_ui
     - content_moderation
     - link
     - media_library
     - path
-    - select2
     - text
 id: node.appverse_software.default
 targetEntityType: node
@@ -75,14 +75,10 @@ content:
       placeholder_title: ''
     third_party_settings: {  }
   field_appverse_topics:
-    type: select2_entity_reference
+    type: options_select_choices
     weight: 14
     region: content
-    settings:
-      width: 100%
-      autocomplete: false
-      match_operator: CONTAINS
-      match_limit: 10
+    settings: {  }
     third_party_settings: {  }
   field_license:
     type: options_buttons
@@ -91,14 +87,10 @@ content:
     settings: {  }
     third_party_settings: {  }
   field_tags:
-    type: select2_entity_reference
+    type: options_select_choices
     weight: 15
     region: content
-    settings:
-      width: 100%
-      autocomplete: false
-      match_operator: CONTAINS
-      match_limit: 10
+    settings: {  }
     third_party_settings: {  }
   langcode:
     type: language_select

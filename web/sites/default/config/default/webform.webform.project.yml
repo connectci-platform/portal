@@ -446,7 +446,7 @@ elements: |-
           'University of New Hampshire': 'NE-University of New Hampshire'
           'University of Vermont': 'NE-University of Vermont'
           'Worcester Polytechnic Institute': 'NE-Worcester Polytechnic Institute'
-        '#select2': true
+        '#choices': true
       preferred_start_date:
         '#type': date
         '#title': 'Preferred Start Date'
@@ -761,8 +761,8 @@ access:
     permissions: {  }
   view_any:
     roles:
-      - anonymous
-      - authenticated
+      - careers_sc
+      - pascience_manager
     users: {  }
     permissions: {  }
   update_any:

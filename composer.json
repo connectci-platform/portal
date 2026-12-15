@@ -71,6 +71,7 @@
         "drupal/access_by_ref": "^5.0.0",
         "drupal/advanced_cors": "^1.5",
         "drupal/advanced_email_validation": "^2.0",
+        "drupal/advban": "^1.9",
         "drupal/auditfiles": "^4.1@beta",
         "drupal/autoban": "^1.10",
         "drupal/better_exposed_filters": "^7.2",
@@ -144,7 +145,6 @@
         "drupal/pathauto": "^1.8",
         "drupal/private_files_download_permission": "^3.1",
         "drupal/r4032login": "^2.2",
-        "drupal/readonlymode": "^1.1",
         "drupal/realname": "^2.0@beta",
         "drupal/recaptcha": "^3.2",
         "drupal/recaptcha_v3": "^2.0",
@@ -153,11 +153,10 @@
         "drupal/redis": "^1.8",
         "drupal/reroute_email": "^2.3-RC",
         "drupal/restui": "^1.20",
-        "drupal/role_delegation": "^1.1",
         "drupal/search_api": "^1.31",
         "drupal/search_exclude": "^3.0@beta",
         "drupal/select2": "^2.0.0",
-        "drupal/shortcode": "^2.0",
+        "drupal/shortcode": "^3.0.0",
         "drupal/simple_sitemap": "^4.2",
         "drupal/social_api": "^4.0",
         "drupal/social_auth": "^4.0",
@@ -196,7 +195,8 @@
         "pantheon-systems/drupal-integrations": "^11",
         "pantheon-systems/quicksilver-pushback": "^2",
         "politsin/jquery-ui-touch-punch": "^1.0",
-        "swagger-api/swagger-ui": "^3.52"
+        "swagger-api/swagger-ui": "^3.52",
+        "wikimedia/composer-merge-plugin": "^2.1"
     },
     "require-dev": {
         "connectci/amp_dev": "dev-main",
@@ -227,7 +227,8 @@
             "php-http/discovery": true,
             "phpstan/extension-installer": true,
             "symfony/runtime": true,
-            "tbachert/spi": true
+            "tbachert/spi": true,
+            "wikimedia/composer-merge-plugin": true
         }
     },
     "extra": {
@@ -257,6 +258,21 @@
         },
         "composer-patches": {
             "patches-file": "composer.patches.json"
+        },
+        "merge-plugin": {
+            "_include_order_note": "Order matters: Webform's libraries first, then composer.libraries.override.json, which re-pins choices/choices (Webform 6.3.2's 11.0.2 double-escapes option labels). See docs/watch-items.md.",
+            "include": [
+                "docroot/modules/contrib/webform/composer.libraries.json",
+                "composer.libraries.override.json"
+            ],
+            "recurse": true,
+            "replace": true,
+            "ignore-duplicates": false,
+            "merge-dev": true,
+            "merge-extra": false,
+            "merge-extra-deep": false,
+            "merge-replace": true,
+            "merge-scripts": false
         },
         "installer-paths": {
             "web/core": [

@@ -197,15 +197,14 @@ class RepoNotificationService {
   }
 
   /**
-   * The assigned reviewer, if they can still review: active, with a role the
-   * assign action accepts. A blocked or former reviewer owns nothing, so
-   * their repos' emails go to everyone, as if nobody were assigned. The
-   * permission alone is not enough: administrators hold it too, and an
-   * administrator who stopped reviewing would otherwise keep every email.
+   * The assigned reviewer, if they can still review: active, and not the
+   * repo's owner. A blocked reviewer owns nothing, so their repos' emails go
+   * to everyone, as if nobody were assigned. Any active user can be assigned
+   * now, so neither a role nor the permission is required (D8-3095).
    */
   protected function owningReviewer(NodeInterface $repo): ?UserInterface {
     $user = $this->assignee($repo);
-    return $user && $user->isActive() && array_intersect($user->getRoles(), ReviewAssignment::ROLES) ? $user : NULL;
+    return $user && $user->isActive() && !$user->isAnonymous() && (int) $user->id() !== (int) $repo->getOwnerId() ? $user : NULL;
   }
 
   /**

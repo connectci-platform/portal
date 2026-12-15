@@ -393,6 +393,33 @@ function _get_real_client_ip(): string {
 }
 
 /**
+ * Check whether a user agent string belongs to a known bot or scripted client.
+ *
+ * Case-insensitive substring match. An empty user agent never matches.
+ */
+function _is_known_bot_user_agent(string $user_agent): bool {
+  $known_bots = [
+    'bot', 'Bot', 'BOT', 'crawler', 'Crawler', 'spider', 'Spider',
+    'AhrefsBot', 'SemrushBot', 'MJ12bot', 'DotBot', 'PetalBot', 'BLEXBot',
+    'YandexBot', 'Googlebot', 'bingbot', 'Baiduspider', 'Sogou', 'Exabot',
+    'facebot', 'ia_archiver', 'Screaming Frog', 'python', 'Python',
+    'Go-http-client', 'Java/', 'wget', 'curl', 'libwww', 'lwp-trivial',
+    'httrack', 'nutch', 'msnbot', 'Discordbot', 'WhatsApp', 'Twitterbot',
+    'facebookexternalhit', 'LinkedInBot', 'Slackbot', 'Telegram', 'Signal',
+    'DataForSeoBot', 'SeznamBot', 'BingPreview', 'PageSpeed', 'Lighthouse',
+    'Chrome-Lighthouse', 'HeadlessChrome', 'PhantomJS', 'SlimerJS',
+    'CensysInspect', 'NetcraftSurveyAgent', 'masscan', 'nmap',
+  ];
+
+  foreach ($known_bots as $bot) {
+    if (stripos($user_agent, $bot) !== FALSE) {
+      return TRUE;
+    }
+  }
+  return FALSE;
+}
+
+/**
  * Serve the Turnstile challenge page.
  *
  * This function handles both displaying the challenge form and processing
@@ -706,6 +733,36 @@ if ($enable_turnstile && strpos($_SERVER['REQUEST_URI'], '/turnstile-challenge')
   _serve_turnstile_challenge($return_url);
 }
 
+// D8-3179: Cheap known-bot 403 for the slow tag listing views.
+// /tags/{tid}/resources, /people-with-interest, /people-with-expertise and
+// /affinity-groups take ~4s each to render, and in Dec 2026 they were ~15% of
+// all origin traffic, nearly all of it crawlers. robots.txt disallows /tags/ for compliant
+// crawlers; this catches self-identified bots that ignore it. No Turnstile
+// here: just a pre-bootstrap 403 for known bot user agents. Matches the path
+// only (query string ignored). Genuine logged-in users are exempt using the
+// strict session-cookie name check, so SESSturnstileverified or a fabricated
+// cookie cannot bypass it.
+if ($enable_turnstile) {
+  $tag_page_path = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
+  if (is_string($tag_page_path) && preg_match('#^/tags/\d+/(resources|people-with-interest|people-with-expertise|affinity-groups)/?$#', $tag_page_path)) {
+    $tag_page_logged_in = FALSE;
+    foreach ($_COOKIE as $tag_cookie_name => $tag_cookie_value) {
+      if (preg_match('/^S?SESS[0-9a-f]{32}$/', (string) $tag_cookie_name)) {
+        $tag_page_logged_in = TRUE;
+        break;
+      }
+    }
+    $tag_page_ua = $_SERVER['HTTP_USER_AGENT'] ?? '';
+    if (!$tag_page_logged_in && _is_known_bot_user_agent($tag_page_ua)) {
+      error_log('Blocked known bot tag-page request: ' . $_SERVER['REQUEST_URI'] . ' | UA: ' . $tag_page_ua);
+      header("HTTP/1.1 403 Forbidden");
+      header("Cache-Control: no-store");
+      echo 'Access denied.';
+      exit();
+    }
+  }
+}
+
 if ($enable_turnstile && isset($_SERVER['QUERY_STRING'])) {
   // Skip Turnstile for API paths — these are consumed by MCP servers and
   // external integrations, not browsers. The page display is still protected.
@@ -736,26 +793,11 @@ if ($enable_turnstile && isset($_SERVER['QUERY_STRING'])) {
 
     if (!$is_ajax && !$is_logged_in) {
       // First line of defense: block obvious bots immediately.
-      $known_bots = [
-        'bot', 'Bot', 'BOT', 'crawler', 'Crawler', 'spider', 'Spider',
-        'AhrefsBot', 'SemrushBot', 'MJ12bot', 'DotBot', 'PetalBot', 'BLEXBot',
-        'YandexBot', 'Googlebot', 'bingbot', 'Baiduspider', 'Sogou', 'Exabot',
-        'facebot', 'ia_archiver', 'Screaming Frog', 'python', 'Python',
-        'Go-http-client', 'Java/', 'wget', 'curl', 'libwww', 'lwp-trivial',
-        'httrack', 'nutch', 'msnbot', 'Discordbot', 'WhatsApp', 'Twitterbot',
-        'facebookexternalhit', 'LinkedInBot', 'Slackbot', 'Telegram', 'Signal',
-        'DataForSeoBot', 'SeznamBot', 'BingPreview', 'PageSpeed', 'Lighthouse',
-        'Chrome-Lighthouse', 'HeadlessChrome', 'PhantomJS', 'SlimerJS',
-        'CensysInspect', 'NetcraftSurveyAgent', 'masscan', 'nmap',
-      ];
-
-      foreach ($known_bots as $bot) {
-        if (stripos($user_agent, $bot) !== FALSE) {
-          error_log('Blocked known bot faceted request: ' . $_SERVER['REQUEST_URI'] . ' | UA: ' . $user_agent);
-          header("HTTP/1.1 403 Forbidden");
-          echo 'Access denied.';
-          exit();
-        }
+      if (_is_known_bot_user_agent($user_agent)) {
+        error_log('Blocked known bot faceted request: ' . $_SERVER['REQUEST_URI'] . ' | UA: ' . $user_agent);
+        header("HTTP/1.1 403 Forbidden");
+        echo 'Access denied.';
+        exit();
       }
 
       // Second line of defense: Turnstile verification for everyone else.
