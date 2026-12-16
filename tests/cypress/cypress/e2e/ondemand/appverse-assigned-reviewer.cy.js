@@ -100,9 +100,9 @@ describe('Appverse review for the assigned Reviewer', () => {
     cy.get('textarea[name="new_note"]').should('have.attr', 'placeholder', 'Add a note…')
       .scrollIntoView()
       .type(note);
-    // The save button reads "Save draft" for a reviewer who can edit, and
-    // "Save note" otherwise (ReviewPageForm::buildForm).
-    cy.get('input[value="Save draft"], input[value="Save note"]').first().click();
+    // This review's decision is not sent, so its save button reads
+    // "Save draft" (ReviewPageForm::buildForm).
+    cy.get('input[value="Save draft"]').click();
 
     cy.get('.notes-list .note-entry .note-text').should('contain.text', note);
   });
