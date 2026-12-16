@@ -1949,6 +1949,26 @@ function _ood_software_pending_state(NodeInterface $node): ?string {
 }
 
 /**
+ * Notes which of many nodes have no pending revision, in one query (D8-3195).
+ *
+ * For a caller about to ask _ood_software_pending_state() about every repo and
+ * app: nearly all have none, and each would otherwise take its own query.
+ *
+ * @param int[] $nids
+ *   The node ids.
+ */
+function _ood_software_pending_state_prime(array $nids): void {
+  if ($nids === []) {
+    return;
+  }
+  $query = \Drupal::database()->select('node', 'n');
+  $query->join('node_revision', 'r', '[r].[nid] = [n].[nid] AND [r].[vid] > [n].[vid]');
+  $pending = $query->fields('n', ['nid'])->condition('n.nid', $nids, 'IN')->distinct()->execute()->fetchCol();
+  $cache = &drupal_static('_ood_software_pending_state', []);
+  $cache += array_fill_keys(array_diff($nids, $pending), NULL);
+}
+
+/**
  * Drops the memoized pending state of a node (D8-2882).
  *
  * Called from every node save, so a caller in the same request after a save
