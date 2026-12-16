@@ -310,7 +310,46 @@ describe('Appverse review worklist', () => {
       cy.get(`select[name="conclusion[${pid}]"]`).select('accept');
       cy.get('textarea[name="response"]').type('Thanks, this is accepted as is.');
       cy.get('input[name="send_decision"]').should('not.be.disabled');
-      cy.get('#arv-send-reason').should('have.text', '');
+      cy.get('#arv-send-reason').should('not.be.visible');
+    });
+  });
+
+  it('lists what is left before sending, and previews the email meanwhile (D8-3193)', () => {
+    seedReview('Review Worklist Checklist', 'multi').then((seed) => {
+      const [first, second] = seed.apps;
+      cy.visit(`/appverse/review/${seed.reviewNid}`);
+      cy.get('input[name="preview_email"]').should('be.disabled');
+      // The finding holds every app to Request changes until it is lowered.
+      const finding = seed.findings['OODT-01'];
+      const row = `#finding-${finding}`;
+      cy.get(row).find('.expand-hint').click();
+      cy.get(row).find(`select[name="override[${finding}][severity]"]`).select('low');
+      cy.get(row).find(`textarea[name="prose[${finding}]"]`).type('Only reachable by the reviewer.');
+      cy.get(row).find('[name^="save_finding__"]').click();
+      cy.get(row).find('.arv-saved').should('have.text', 'Saved.');
+      cy.visit(`/appverse/review/${seed.reviewNid}`);
+      cy.get(`select[name="conclusion[${first}]"]`).select('request_changes');
+      cy.get(`select[name="conclusion[${second}]"]`).select('accept_with_suggestions');
+      cy.get('input[name="send_decision"]').should('be.disabled').invoke('val').should('match', /…$/);
+      cy.get('#arv-send-reason').should('be.visible').find('li').should('have.length', 2);
+      cy.get('textarea[name="response"]').type('Two things to fix.');
+      cy.get('#arv-send-reason li').should('have.length', 1).and('contain.text', 'Record the duplicate check for');
+      // The item goes to the check.
+      cy.get('#arv-send-reason a').click();
+      cy.focused().should('have.attr', 'name', `duplicate[${second}][outcome]`);
+      cy.get(`input[name="duplicate[${second}][outcome]"][value="distinct"]`).check();
+      cy.get('#arv-send-reason li').should('have.length', 1).and('contain.text', 'Write the rationale');
+      cy.get('input[name="send_decision"]').should('be.disabled');
+      cy.get(`textarea[name="duplicate[${second}][note]"]`).type('Uses containers instead of modules.');
+      cy.get('#arv-send-reason').should('not.be.visible');
+      cy.get('input[name="send_decision"]').should('not.be.disabled');
+
+      cy.get('input[name="preview_email"]').click();
+      cy.location('search').should('contain', 'preview=1');
+      cy.get('.arv-email__body').should('contain.text', 'Two things to fix.');
+      cy.get('.arv-page input[type="submit"]').should('not.exist');
+      cy.contains('a', 'Back to the review').click();
+      cy.get(`textarea[name="duplicate[${second}][note]"]`).should('have.value', 'Uses containers instead of modules.');
     });
   });
 

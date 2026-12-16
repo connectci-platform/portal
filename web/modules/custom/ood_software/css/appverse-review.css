@@ -1808,6 +1808,7 @@
    accepted, 1 changes requested)"), so in a 320px sidebar it ran off the
    right edge. Full width on its own line below Save draft, wrapping if it
    still needs to (appverse-planning#53). */
+.arv-page .sidebar .arv-preview,
 .arv-page .sidebar .arv-send {
   display: block;
   width: 100%;
@@ -1816,12 +1817,15 @@
   margin-top: 8px;
 }
 .arv-page .arv-send-reason {
-  display: block;
-  margin-left: 0;
-  margin-top: 6px;
+  margin-top: 8px;
   font-size: var(--sb-helper);
   color: var(--sb-helper-color);
 }
+.arv-page .arv-send-reason[hidden] { display: none; }
+.arv-page .arv-send-reason p { margin: 0 0 2px; }
+.arv-page .arv-send-reason ul { margin: 0; padding-left: 1.1rem; list-style: disc; }
+.arv-page .arv-send-reason li { margin: 0 0 2px; }
+.arv-page .publish-block .arv-send-reason a { color: inherit; text-decoration: underline; }
 
 /* The decision confirm page: the email as the contributor will get it. */
 .arv-page .arv-email {

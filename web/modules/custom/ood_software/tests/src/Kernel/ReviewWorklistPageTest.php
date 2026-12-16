@@ -15,8 +15,10 @@ use Drupal\Core\Url;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\node\Entity\Node;
 use Drupal\node\NodeInterface;
+use Drupal\ood_software\Form\ReviewDecisionConfirmForm;
 use Drupal\ood_software\Form\ReviewPageForm;
 use Drupal\ood_software\Service\FindingOverride;
+use Drupal\ood_software\Service\ReviewDecisionApplier;
 use Drupal\ood_software\Service\ReviewPageData;
 use Drupal\paragraphs\Entity\Paragraph;
 use Drupal\paragraphs\ParagraphInterface;
@@ -937,6 +939,116 @@ class ReviewWorklistPageTest extends KernelTestBase {
   }
 
   /**
+   * Preview email shows the email with the duplicate check still missing, and
+   * sends nothing (D8-3193).
+   */
+  public function testPreviewEmailListsWhatIsMissing(): void {
+    $this->container->get('state')->set('system.test_mail_collector', []);
+    $review = $this->makeReview(['root' => []]);
+    $pid = $this->verdictPids($review)[0];
+    $repo = Node::load($review->get('field_arv_repo')->target_id);
+    [, $formState] = $this->post($review, $this->keys($review) + [
+      'conclusion' => [$pid => 'accept_with_suggestions'],
+      'response' => 'Nice work, with two ideas.',
+    ], 'preview_email', 'Preview email', FALSE);
+    $this->assertSame([], $formState->getErrors());
+    $redirect = $formState->getRedirect();
+    $this->assertInstanceOf(Url::class, $redirect);
+    $this->assertSame('ood_software.review_decision', $redirect->getRouteName());
+    $this->assertSame(['preview' => 1], $redirect->getOption('query'));
+    $this->assertSame('accept_with_suggestions', Paragraph::load($pid)->get('field_rvv_conclusion')->value, 'Preview saves first.');
+
+    $html = $this->decisionPage($review, 'preview=1');
+    $this->assertStringContainsString('Before you can send:', $html);
+    $this->assertStringContainsString('Record the duplicate check for App root before accepting it.', $html);
+    $this->assertStringContainsString('Nice work, with two ideas.', $html);
+    $this->assertStringNotContainsString('type="submit"', $html, 'Nothing to send with.');
+
+    // Posting the preview's address sends nothing either.
+    $this->pushRequest($review, 'POST', 'preview=1');
+    $form = [];
+    $confirm = ReviewDecisionConfirmForm::create($this->container);
+    $state = new FormState();
+    $form = $confirm->buildForm($form, $state, Node::load($review->id()));
+    $confirm->submitForm($form, $state);
+    $this->container->get('request_stack')->pop();
+
+    $saved = Node::load($review->id());
+    $this->assertNull(ReviewDecisionApplier::sent($saved));
+    $this->assertSame('in_review', $saved->get('moderation_state')->value);
+    $this->assertSame('ready_for_review', Node::load($repo->id())->get('moderation_state')->value);
+    $this->assertSame([], $this->container->get('state')->get('system.test_mail_collector', []));
+
+    // The page that can send still refuses.
+    $this->assertNull($this->decisionPage($review));
+    $this->assertStringContainsString('Record the duplicate check for App root', implode(' ', array_map('strval', $this->container->get('messenger')->deleteByType('error'))));
+
+    // With everything done, the preview says so and still cannot send.
+    Paragraph::load($pid)->set('field_rvv_duplicate', 'none')->save();
+    $html = $this->decisionPage($review, 'preview=1');
+    $this->assertStringContainsString('Nothing is missing.', $html);
+    $this->assertStringNotContainsString('type="submit"', $html);
+    $this->assertStringContainsString('type="submit"', (string) $this->decisionPage($review));
+  }
+
+  /**
+   * There is no email to preview until every app has a decision.
+   */
+  public function testPreviewEmailNeedsEveryDecision(): void {
+    $review = $this->makeReview(['one' => [], 'two' => []]);
+    Paragraph::load($this->verdictPids($review)[0])->set('field_rvv_conclusion', 'accept')->save();
+    $this->assertNull($this->decisionPage($review, 'preview=1'));
+    $html = $this->renderAs($this->reviewer, $review);
+    $this->assertSame(1, preg_match('/<input[^>]*name="preview_email"[^>]*>/', $html, $m));
+    $this->assertStringContainsString('disabled', $m[0]);
+  }
+
+  /**
+   * The page lists all that is left, each item linked to its field.
+   */
+  public function testPageListsEverythingLeftToDo(): void {
+    $review = $this->makeReview(['one' => [], 'two' => []]);
+    [$one, $two] = $this->verdictPids($review);
+    Paragraph::load($one)->set('field_rvv_conclusion', 'accept_with_suggestions')->save();
+    $html = $this->renderAs($this->reviewer, $review);
+    foreach (["#decision-$two", '#arv-response', "#duplicate-$one"] as $target) {
+      $this->assertStringContainsString('href="' . $target . '"', $html);
+      $this->assertSame(1, substr_count($html, 'id="' . substr($target, 1) . '"'), $target);
+    }
+    $this->assertStringContainsString('Choose a decision for App two.', $html);
+    $this->assertStringContainsString('Write the email to the contributor.', $html);
+    $this->assertStringContainsString('Record the duplicate check for App one', $html);
+    $this->assertSame(1, preg_match('/<input[^>]*name="send_decision"[^>]*>/', $html, $m));
+    $this->assertStringContainsString('disabled', $m[0]);
+
+    Paragraph::load($two)->set('field_rvv_conclusion', 'accept')->save();
+    $html = $this->renderAs($this->reviewer, $review);
+    $this->assertSame(1, preg_match('/<input[^>]*name="preview_email"[^>]*>/', $html, $m));
+    $this->assertStringNotContainsString('disabled', $m[0], 'Every app is decided, so the email can be shown.');
+  }
+
+  /**
+   * The page that shows, and can send, the email. NULL when it turns away.
+   */
+  protected function decisionPage(NodeInterface $review, string $query = ''): ?string {
+    $this->setCurrentUser($this->reviewer);
+    $this->pushRequest($review, 'GET', $query);
+    $renderer = $this->container->get('renderer');
+    try {
+      return (string) $renderer->executeInRenderContext(new RenderContext(), function () use ($renderer, $review) {
+        $form = $this->container->get('form_builder')->getForm(ReviewDecisionConfirmForm::class, Node::load($review->id()));
+        return $renderer->render($form);
+      });
+    }
+    catch (EnforcedResponseException) {
+      return NULL;
+    }
+    finally {
+      $this->container->get('request_stack')->pop();
+    }
+  }
+
+  /**
    * A stale sent page saves nothing, and its summary still reads as unsaved.
    */
   public function testStaleSentPageKeepsNewerSummary(): void {
@@ -1107,7 +1219,7 @@ class ReviewWorklistPageTest extends KernelTestBase {
     $html = $this->renderAs($this->reviewer, $review);
     $this->assertSame(1, preg_match('/<input[^>]*name="send_decision"[^>]*>/', $html, $m));
     $this->assertStringContainsString('disabled', $m[0]);
-    $this->assertStringContainsString('Record the duplicate check for each app you accept first.', $html);
+    $this->assertStringContainsString('Record the duplicate check for ', $html);
   }
 
   /**
