@@ -1,0 +1,21 @@
+uuid: 74fadc34-a6ba-4e7d-a034-a6b67d0dcd8c
+langcode: en
+status: true
+dependencies:
+  config:
+    - field.storage.paragraph.field_rvf_gate_result
+    - paragraphs.paragraphs_type.review_finding
+  module:
+    - options
+id: paragraph.review_finding.field_rvf_gate_result
+field_name: field_rvf_gate_result
+entity_type: paragraph
+bundle: review_finding
+label: 'Reviewer result'
+description: "The reviewer's result for a required check the automated review could not run, set on the review page. Empty until they set it; field_rvf_result keeps the tool's."
+required: false
+translatable: false
+default_value: {  }
+default_value_callback: ''
+settings: {  }
+field_type: list_string

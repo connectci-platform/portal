@@ -57,6 +57,7 @@
           {# The rubric's Reject trigger. Reviewer-only: the contributor gets
              the reviewer's own words, not the tool's suspicion. #}
           {% if can_edit and finding.tag == 'potentially_malicious' %}<span class="finding-malicious">{{ 'Potentially malicious'|t }}</span> {% endif %}
+          {% if finding.gate and not finding.gate.result %}<span class="result-pill result-pill--not-checked">{{ 'Not checked'|t }}</span> {% endif %}
           {{ finding.summary }}
           {% if finding.override and finding.override.edited %} <span class="finding-edited">{{ 'Edited by the reviewer'|t }}</span>{% endif %}
         </div>
@@ -71,6 +72,16 @@
               {{ 'Dismissed by @name · @when'|t({'@name': finding.override.by ?: 'a reviewer'|t, '@when': finding.override.at}) }}
             {% else %}
               {{ 'Reviewer changed the severity from @severity'|t({'@severity': finding.tool_severity|capitalize}) }}
+            {% endif %}
+          </div>
+        {% endif %}
+        {# A required check the tool could not run: whose result it has. #}
+        {% if finding.gate and finding.gate.result %}
+          <div class="override-mark">
+            {% if finding.gate.result == 'pass' %}
+              {{ 'Passed by @name · @when'|t({'@name': finding.gate.by ?: 'a reviewer'|t, '@when': finding.gate.at}) }}
+            {% else %}
+              {{ 'Failed by @name · @when'|t({'@name': finding.gate.by ?: 'a reviewer'|t, '@when': finding.gate.at}) }}
             {% endif %}
           </div>
         {% endif %}
@@ -91,7 +102,7 @@
       </div>
       {% if editable %}
         <div class="frow-actions">
-          <button type="button" class="expand-hint" aria-expanded="false">{{ 'Edit'|t }}</button>
+          <button type="button" class="expand-hint" aria-expanded="false">{{ finding.gate and not finding.gate.result ? 'Record the result'|t : 'Edit'|t }}</button>
           {# Moves the list's add form here, on this row's section. Only the
              script can do that, so it is hidden until the script shows it.
              Not on a dismissed row (no item), which sits in its own fold. #}
@@ -105,7 +116,9 @@
       {# The edit box: the finding's fields, the note to the contributor and
          a Save beside it. Starts closed; Cancel puts the fields back. #}
       <div class="fnote">
-        {% if form.override[finding.pid] is defined %}
+        {% if form.gate_result[finding.pid] is defined %}
+          {{ attribute(form.gate_result, finding.pid) }}
+        {% elseif form.override[finding.pid] is defined %}
           {{ attribute(form.override, finding.pid) }}
         {% elseif form.edit_finding[finding.pid] is defined %}
           {{ attribute(form.edit_finding, finding.pid) }}
@@ -128,7 +141,8 @@
 {% macro item_details(item, labels) %}
   <div class="arv-item-details">
     <span>{{ item.section_title }}</span>
-    {%- if item.blocking %}<span class="arv-sep" aria-hidden="true"> · </span><span class="arv-floor" title="{{ item.blocking.reason }}">{{ 'At least @d'|t({'@d': labels[item.blocking.decision] ?? item.blocking.decision}) }}</span>{% endif -%}
+    {%- if item.blocking and not item.blocking.decision %}<span class="arv-sep" aria-hidden="true"> · </span><span class="arv-floor">{{ 'Needs your result before accepting'|t }}</span>
+    {%- elseif item.blocking %}<span class="arv-sep" aria-hidden="true"> · </span><span class="arv-floor" title="{{ item.blocking.reason }}">{{ 'At least @d'|t({'@d': labels[item.blocking.decision] ?? item.blocking.decision}) }}</span>{% endif -%}
   </div>
 {% endmacro %}
 
@@ -495,7 +509,11 @@
                 <details class="arv-passed">
                   <summary>{{ entry.line }}</summary>
                   {% for row in entry.rows %}
-                    {{ m.check_row(row, can_edit) }}
+                    {% if row.gate ?? null %}
+                      {{ m.finding_row(row, form, can_edit, null, page.conclusion_labels) }}
+                    {% else %}
+                      {{ m.check_row(row, can_edit) }}
+                    {% endif %}
                   {% endfor %}
                 </details>
               {% endfor %}
@@ -658,7 +676,7 @@
     </aside>
   </div>
 
-  {{ form|without('page', 'can_edit', 'conclusion', 'level', 'level_note', 'prose', 'maint_level', 'maint_level_note', 'response', 'assessment', 'new_note', 'assignee', 'actions', 'add_finding', 'edit_finding', 'delete_finding', 'override', 'save_finding', 'duplicate') }}
+  {{ form|without('page', 'can_edit', 'conclusion', 'level', 'level_note', 'prose', 'maint_level', 'maint_level_note', 'response', 'assessment', 'new_note', 'assignee', 'actions', 'add_finding', 'edit_finding', 'delete_finding', 'override', 'gate_result', 'save_finding', 'duplicate') }}
 
   {# Which build of the tool and which model wrote this report. It matters
      when a finding looks wrong and someone is working out whether the tool

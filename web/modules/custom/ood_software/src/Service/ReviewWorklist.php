@@ -126,11 +126,20 @@ final class ReviewWorklist {
       }
     }
 
+    // A gate waiting in a list is not also counted among the passed checks.
+    $waiting = [];
+    foreach (array_merge([$repo], $appLists) as $list) {
+      foreach ($list['items'] as $item) {
+        if (isset($item['row']['gate']) && $item['row']['gate']['result'] === NULL) {
+          $waiting[] = $item['row']['gate']['gate'];
+        }
+      }
+    }
     $repoGatePassed = NULL;
     $gatePasses = array_values((array) ($repoGates['passes'] ?? []));
     $gateNotChecked = [];
     foreach ((array) ($repoGates['others'] ?? []) as $pill) {
-      if (self::isNotChecked((array) $pill)) {
+      if (self::isNotChecked((array) $pill) && !in_array($pill['key'] ?? '', $waiting, TRUE)) {
         $gateNotChecked[] = self::notChecked((array) $pill);
       }
     }
@@ -209,7 +218,16 @@ final class ReviewWorklist {
     $gatePills = [];
     foreach ($blocks as $key => $block) {
       $title = (string) ($block['title'] ?? $key);
+      $waiting = [];
+      foreach ((array) ($block['checked']['rows'] ?? []) as $row) {
+        if (isset($row['gate']) && $row['gate']['result'] === NULL) {
+          $waiting[] = $row['gate']['gate'];
+        }
+      }
       foreach ((array) ($block['gate_summary']['others'] ?? []) as $pill) {
+        if (in_array($pill['key'] ?? '', $waiting, TRUE)) {
+          continue;
+        }
         if (self::isNotChecked((array) $pill)) {
           $out['passed'][$key][] = self::notChecked((array) $pill);
         }
@@ -242,6 +260,12 @@ final class ReviewWorklist {
         }
       }
       foreach ((array) ($block['checked']['rows'] ?? []) as $row) {
+        // A required check that was not run waits for the reviewer's result
+        // (GateCheck): it blocks accepting, whatever its severity.
+        if (isset($row['gate']) && $row['gate']['result'] === NULL) {
+          $out['items'][] = self::item('finding', $key, $title, 'high', ['decision' => '', 'reason' => ''], (array) $row);
+          continue;
+        }
         $out['passed'][$key][] = (array) $row;
       }
       // A dismissed row keeps its section, for the page's data-section.

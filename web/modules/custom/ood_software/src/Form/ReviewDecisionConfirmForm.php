@@ -9,6 +9,7 @@ use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Render\Markup;
 use Drupal\Core\Url;
 use Drupal\node\NodeInterface;
+use Drupal\ood_software\Service\GateCheck;
 use Drupal\ood_software\Service\ReviewDecision;
 use Drupal\ood_software\Service\ReviewDecisionApplier;
 use Drupal\ood_software\Service\DuplicateCheck;
@@ -103,6 +104,10 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
     $problems = array_merge(
       ReviewDecision::problems($appDecisions, $response, $names),
       ReviewFloors::problems($appDecisions, ReviewFloors::forReview($node), $names),
+      // A required check the tool could not run is the reviewer's to make
+      // before accepting (D8-2998).
+      array_map(static fn (array $gate): string => (string) GateCheck::text($gate['name']),
+        GateCheck::blocking($appDecisions, ReviewFloors::pendingGates(ReviewFloors::gates($node)))),
       // Any Accept is conditional on the duplicate check (A4).
       DuplicateCheck::problems($appDecisions, $duplicates, $names),
     );
