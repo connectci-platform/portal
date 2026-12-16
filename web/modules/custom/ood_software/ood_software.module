@@ -28,7 +28,7 @@ use Drupal\Component\Utility\Xss;
 use Drupal\content_moderation\Plugin\views\filter\ModerationStateFilter;
 use Drupal\node\NodeInterface;
 use Drupal\ood_software\Controller\RepoShareController;
-use Drupal\ood_software\Plugin\views\filter\ModerationStateNeedsAttention;
+use Drupal\ood_software\Plugin\views\filter\ReviewState;
 use Drupal\ood_software\Service\AppverseStates;
 use Drupal\ood_software\Service\RepoStates;
 use Drupal\ood_software\Service\AppverseContributors;
@@ -204,10 +204,7 @@ function ood_software_form_alter(array &$form, FormStateInterface $form_state, s
         // Keep only the states of the workflows the view's own bundles use.
         // Done here rather than with the filter's "reduce" option, because
         // that reduces to the filter's value, which is also the default
-        // selection: Manage Repos defaults to its review queue, "Needs
-        // attention" (appverse-planning#60, D8-2931).
-        // Matched by class, so core's filter and the ood_moderation_state
-        // subclass Manage Repos uses are both trimmed.
+        // selection (appverse-planning#60).
         if ($filter instanceof ModerationStateFilter
           && isset($form[$filter->options['expose']['identifier']]['#options'])) {
           $key = $filter->options['expose']['identifier'];
@@ -219,12 +216,6 @@ function ood_software_form_alter(array &$form, FormStateInterface $form_state, s
             // nothing in it goes too.
             $kept = [];
             foreach ($form[$key]['#options'] as $group => $states) {
-              // "Needs attention" has no workflow prefix and stays, first
-              // (D8-2931).
-              if ($group === ModerationStateNeedsAttention::NEEDS_ATTENTION) {
-                $kept[$group] = $states;
-                continue;
-              }
               if (!is_array($states)) {
                 $states = [$group => $states];
               }
@@ -241,17 +232,6 @@ function ood_software_form_alter(array &$form, FormStateInterface $form_state, s
               }
             }
             $form[$key]['#options'] = $kept;
-          }
-          // A #description is not printed by the site theme's exposed form,
-          // so the option explains itself in a line under the box. A hover
-          // title would never reach a phone.
-          if (isset($form[$key]['#options'][ModerationStateNeedsAttention::NEEDS_ATTENTION])) {
-            $form[$key]['#field_suffix'] = [
-              '#type' => 'html_tag',
-              '#tag' => 'span',
-              '#value' => t('Needs attention: awaiting review, a resubmitted app, or an undecided report on a live or sent-back repo.'),
-              '#attributes' => ['class' => ['appverse-hub-field-help']],
-            ];
           }
         }
         if ($filter->getPluginId() !== 'date') {
@@ -632,21 +612,23 @@ function ood_software_form_views_exposed_form_alter(array &$form, FormStateInter
   // Needs attention overlaps those states, so it stays out.
   $input = $view->getExposedInput();
   if (($input['moderation_state'] ?? NULL) === 'All' && isset($form['moderation_state']['#options'])) {
-    $states = [];
-    array_walk_recursive($form['moderation_state']['#options'], static function ($label, $key) use (&$states): void {
-      if (str_starts_with((string) $key, 'appverse_editorial-')) {
-        $states[] = (string) $key;
-      }
-    });
+    $states = AppverseStates::REVIEW_VALUES;
     $form['moderation_state']['#default_value'] = $states;
     // The request's own "All" would otherwise beat the default and leave the
     // box showing no chips (D8-2930).
-    // This now applies IN(every appverse_editorial state) rather than
-    // skipping the filter, as "All" does without this form.
     $user_input = $form_state->getUserInput();
     $user_input['moderation_state'] = $states;
     $form_state->setUserInput($user_input);
   }
+
+  // A #description is not printed by the site theme's exposed form, so this
+  // is a line under the box. A hover title would never reach a phone.
+  $form['moderation_state']['#field_suffix'] = [
+    '#type' => 'html_tag',
+    '#tag' => 'span',
+    '#value' => t('Needs attention is a to-do list, not a state: repos where a reviewer has something to do.'),
+    '#attributes' => ['class' => ['appverse-hub-field-help']],
+  ];
 
   // Every state, keeping whatever else the reviewer filtered on.
   $query = ['moderation_state' => 'All'] + array_diff_key($input, ['moderation_state' => TRUE, 'page' => TRUE]);
@@ -658,7 +640,7 @@ function ood_software_form_views_exposed_form_alter(array &$form, FormStateInter
     // An emptied box submits the "ms" marker with no states, which
     // ood_software_views_pre_build() reads as "All" rather than as a first
     // visit, so Clear is safe here (D8-2930).
-    'moderation_state_links' => _ood_software_select_links('moderation_state', TRUE, $view->getUrl()->setOption('query', $query), t('Select every state. Needs attention is not added, since it overlaps them.'), ['needs_attention']),
+    'moderation_state_links' => _ood_software_select_links('moderation_state', TRUE, $view->getUrl()->setOption('query', $query), t('Select every state. Needs attention is not added, since it overlaps them.'), [ReviewState::NEEDS_ATTENTION]),
   ];
   // The filter and its links share one wrapper, so they sit under the box in
   // the same grid cell. An element #description is not used: the site
@@ -674,6 +656,7 @@ function ood_software_form_views_exposed_form_alter(array &$form, FormStateInter
   ];
   $filters = $view->display_handler->getOption('filters') ?? [];
   $candidates = [
+    'ood_catalog_state',
     'ood_ai_report',
     'ood_assigned_reviewer',
     'field_repo_organization_target_id',
@@ -3732,20 +3715,21 @@ function ood_software_preprocess_views_view(array &$variables): void {
  * @param array<string, mixed> $data
  */
 function ood_software_views_data_alter(array &$data): void {
-  // Core's moderation state filter plus the "Needs attention" option Manage
-  // Repos defaults to (D8-2931), as its own entry rather than a swap of
-  // core's, so no other view's filter changes plugin or gains a dependency on
-  // this module.
-  if (isset($data['node_field_data']['moderation_state']['filter'])) {
-    $data['node_field_data']['ood_moderation_state'] = [
-      'title' => t('Moderation state (with Needs attention)'),
-      'help' => t('The moderation state, plus a "Needs attention" option for repos waiting on a reviewer.'),
-      'filter' => [
-        'id' => 'ood_software_moderation_state',
-        'real field' => 'moderation_state',
-      ] + $data['node_field_data']['moderation_state']['filter'],
-    ];
-  }
+  // The manage-repos "In catalog" and "Review" filters (D8-3195; the
+  // CatalogState and ReviewState filter plugins). Entries of their own, so
+  // core's moderation state filter stays as it is for every other view.
+  $data['node_field_data']['ood_catalog_state'] = [
+    'title' => t('In catalog'),
+    'help' => t('Whether the repo is live in the Appverse catalog.'),
+    'real field' => 'nid',
+    'filter' => ['id' => 'ood_software_catalog_state'],
+  ];
+  $data['node_field_data']['ood_review_state'] = [
+    'title' => t('Review'),
+    'help' => t('Where the repo\'s latest review stands, as its hub card shows it, plus "Needs attention".'),
+    'real field' => 'nid',
+    'filter' => ['id' => 'ood_software_review_state'],
+  ];
   // The manage-repos "Assigned" filter: assigned to me / unassigned
   // (appverse-planning#33; the AssignedReviewer filter plugin).
   $data['node_field_data']['ood_assigned_reviewer'] = [

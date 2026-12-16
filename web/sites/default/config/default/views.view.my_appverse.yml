@@ -5,7 +5,6 @@ dependencies:
   config:
     - node.type.appverse_repo
     - taxonomy.vocabulary.appverse_organization
-    - workflows.workflow.appverse_editorial
   module:
     - better_exposed_filters
     - content_moderation
@@ -339,6 +338,18 @@ display:
                   collapsible_disable_automatic_open: false
                   is_secondary: false
                   no_reset: false
+              ood_catalog_state:
+                plugin_id: choices
+                advanced:
+                  sort_options: false
+                  placeholder_text: '- Any -'
+                  rewrite:
+                    filter_rewrite_values: ''
+                    filter_rewrite_values_key: false
+                  collapsible: false
+                  collapsible_disable_automatic_open: false
+                  is_secondary: false
+                  no_reset: false
               moderation_state:
                 plugin_id: choices
                 advanced:
@@ -516,15 +527,54 @@ display:
             default_group: All
             default_group_multiple: {  }
             group_items: {  }
-        moderation_state:
-          id: moderation_state
+        ood_catalog_state:
+          id: ood_catalog_state
           table: node_field_data
-          field: ood_moderation_state
+          field: ood_catalog_state
           relationship: none
           group_type: group
           admin_label: ''
           entity_type: node
-          plugin_id: ood_software_moderation_state
+          plugin_id: ood_software_catalog_state
+          operator: in
+          value: {  }
+          group: 1
+          exposed: true
+          expose:
+            operator_id: ood_catalog_state_op
+            label: 'In catalog'
+            description: ''
+            use_operator: false
+            operator: ood_catalog_state_op
+            operator_limit_selection: false
+            operator_list: {  }
+            identifier: catalog
+            required: false
+            remember: false
+            multiple: false
+            remember_roles:
+              authenticated: authenticated
+            reduce: false
+          is_grouped: false
+          group_info:
+            label: ''
+            description: ''
+            identifier: ''
+            optional: true
+            widget: select
+            multiple: false
+            remember: false
+            default_group: All
+            default_group_multiple: {  }
+            group_items: {  }
+        moderation_state:
+          id: moderation_state
+          table: node_field_data
+          field: ood_review_state
+          relationship: none
+          group_type: group
+          admin_label: ''
+          plugin_id: ood_software_review_state
           operator: in
           value:
             needs_attention: needs_attention
@@ -532,7 +582,7 @@ display:
           exposed: true
           expose:
             operator_id: moderation_state_op
-            label: 'Moderation state'
+            label: Review
             description: ''
             use_operator: false
             operator: moderation_state_op
@@ -557,7 +607,6 @@ display:
             default_group: All
             default_group_multiple: {  }
             group_items: {  }
-          needs_attention: true
         ood_ai_report:
           id: ood_ai_report
           table: node_field_data
@@ -843,7 +892,6 @@ display:
         - 'user.node_grants:view'
         - user.permissions
       tags:
-        - 'config:workflow_list'
         - node_list
         - user_list
   page_user:
