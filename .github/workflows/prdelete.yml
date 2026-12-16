@@ -15,6 +15,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # GitHub's runners come signed in to Docker Hub with a shared account.
+      # When Docker Hub refuses that login, public images fail to download.
+      - name: Sign out of the shared Docker Hub account
+        run: docker logout
+
       # head_ref is attacker-controlled (a fork can name its branch anything)
       # and this job has secrets, so pass it through env instead of
       # interpolating ${{ }} into the script.
