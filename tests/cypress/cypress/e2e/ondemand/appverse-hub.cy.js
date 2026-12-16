@@ -383,7 +383,7 @@ describe('Appverse Maintenance Hub', () => {
       seedRepo({ title: TITLE, state: 'published', memberApps: 1, memberAppState: 'draft' }).then((seeded) => { repo = seeded; });
     });
 
-    it('shows Published, review pending to the owner and keeps the repo in the catalog', () => {
+    it('shows Live and In review to the owner and keeps the repo in the catalog', () => {
       // The send is made with the entity API, as the seed does: the app edit
       // form needs a complete valid manifest, while the sync hook under test
       // runs on any app save moving it to ready_for_review.
@@ -392,15 +392,16 @@ describe('Appverse Maintenance Hub', () => {
         { timeout: 60000 },
       )).its('stdout').should('contain', 'SENT');
 
-      // Owner's hub: badge reads "Published, review pending".
+      // Owner's hub: the repo is live and its update is in review (D8-3195).
       cy.clearCookies();
       cy.loginUser(CONTRIBUTOR_EMAIL, CONTRIBUTOR_PASS);
       resolveContributorUid().then((uid) => {
         cy.visit(`/user/${uid}/my-appverse`, { failOnStatusCode: false });
       });
       cy.contains('.appverse-hub-card', TITLE, { timeout: 10000 })
-        .find('.appverse-hub-card__cell--status .badge')
-        .should('contain.text', 'Published, review pending');
+        .find('.appverse-hub-card__states')
+        .should('contain.text', 'Live')
+        .and('contain.text', 'In review');
 
       // Still in the public catalog: an anonymous reader gets the repo from
       // its published default revision (the catalog reads the same data).
