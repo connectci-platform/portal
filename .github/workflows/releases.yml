@@ -24,6 +24,11 @@ jobs:
         with:
           fetch-depth: 0
 
+      # GitHub's runners come signed in to Docker Hub with a shared account.
+      # When Docker Hub refuses that login, public images fail to download.
+      - name: Sign out of the shared Docker Hub account
+        run: docker logout
+
       - name: Wait for a successful (A) Deploy to dev run
         run: |
           set -euo pipefail

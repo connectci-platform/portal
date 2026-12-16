@@ -31,6 +31,12 @@ inputs:
 runs:
   using: 'composite'
   steps:
+    # GitHub's runners come signed in to Docker Hub with a shared account.
+    # When Docker Hub refuses that login, DDEV's public images fail to download.
+    - name: Sign out of the shared Docker Hub account
+      shell: bash
+      run: docker logout
+
     - name: Setup DDEV
       shell: bash
       run: |
