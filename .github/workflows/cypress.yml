@@ -486,6 +486,11 @@ jobs:
     if: failure()
     runs-on: ubuntu-latest
     steps:
+      # GitHub's runners come signed in to Docker Hub with a shared account.
+      # When Docker Hub refuses that login, public images fail to download.
+      - name: Sign out of the shared Docker Hub account
+        run: docker logout
+
       - name: Comment on pull request
         if: github.event.inputs.prnum != ''
         run: |
