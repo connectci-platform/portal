@@ -255,6 +255,42 @@
         update();
       });
 
+      // On a sent review the summary and the note are saved by Save or Start
+      // the next round; Publish, Update decision and every other way off the
+      // page are links, so the browser asks before either is lost (D8-3192).
+      // One listener for the window, which reads the fields as they are then:
+      // a Confirm replaces the whole form.
+      once('arv-unsaved', 'html', context).forEach(() => {
+        const noteField = 'textarea[name="new_note"]';
+        let submitting = false;
+        document.addEventListener('submit', (event) => {
+          if (event.target.querySelector(noteField)) {
+            // Not when another script stopped it.
+            submitting = !event.defaultPrevented;
+          }
+        });
+        // Back can show the page as it was left.
+        window.addEventListener('pageshow', () => {
+          submitting = false;
+        });
+        window.addEventListener('beforeunload', (event) => {
+          const page = document.querySelector('.arv-page');
+          if (submitting || !page || !page.querySelector('.decision-sent-panel')) {
+            return;
+          }
+          const note = page.querySelector(noteField);
+          const summary = page.querySelector('textarea[name="assessment"]');
+          // Against what is saved, not the field's first value: a refused
+          // save shows what was typed again.
+          const saved = summary ? (summary.dataset.arvSaved || '').replace(/\r\n?/g, '\n') : '';
+          if ((note && note.value.trim() !== '') || (summary && summary.value.trim() !== saved.trim())) {
+            event.preventDefault();
+            // Older browsers ask only when this is set.
+            event.returnValue = '';
+          }
+        });
+      });
+
       // Long evidence clamps to two lines with a toggle. OODT-05 cites a
       // dozen file:line references and filled a third of its card
       // (appverse-planning#53). The threshold is characters rather than
