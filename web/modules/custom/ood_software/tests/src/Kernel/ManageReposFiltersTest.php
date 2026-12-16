@@ -18,6 +18,8 @@ use Drupal\views\ResultRow;
 use Drupal\views\ViewExecutable;
 use Drupal\views\Views;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Session\Session;
+use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
 
 /**
  * Covers the my_appverse:page_admin filters reworked in D8-2927.
@@ -1017,6 +1019,94 @@ class ManageReposFiltersTest extends KernelTestBase {
     $this->assertContains('user_list', $stored['tags']);
     $this->assertContains('node_list', $stored['tags']);
     $this->assertContains('user', $stored['contexts']);
+  }
+
+  /**
+   * Runs page_admin as the user, at an address with the given query.
+   *
+   * @param \Drupal\user\UserInterface $user
+   *   The viewer.
+   * @param array<string, mixed> $query
+   *   The address's query parameters.
+   */
+  private function visitPageAdmin(UserInterface $user, array $query = []): ViewExecutable {
+    $this->container->get('current_user')->setAccount($user);
+    $request = Request::create('/appverse/manage-repos', 'GET', $query);
+    $request->setSession(new Session(new MockArraySessionStorage()));
+    $view = $this->getPageAdminView();
+    $view->setRequest($request);
+    $view->execute();
+    return $view;
+  }
+
+  /**
+   * A first visit lists the viewer's own repos when any need attention.
+   */
+  public function testFirstVisitDefaultsToAssignedToMe(): void {
+    $mine = $this->createUser();
+    $other = $this->createUser();
+    $none = $this->createUser();
+    $settled = $this->createUser();
+    $repoMine = (int) $this->makeRepo('Mine', 'ready_for_review', ['field_repo_assigned_reviewer' => $mine->id()])->id();
+    $repoOther = (int) $this->makeRepo('Other', 'ready_for_review', ['field_repo_assigned_reviewer' => $other->id()])->id();
+    $repoFree = (int) $this->makeRepo('Free')->id();
+    // Assigned, but nothing to do on it.
+    $this->makeRepo('Settled', 'published', ['field_repo_assigned_reviewer' => $settled->id()]);
+    $everyone = [$repoMine, $repoOther, $repoFree];
+
+    // Each viewer in turn gets their own list.
+    $this->assertSame([$repoMine], $this->resultNids($this->visitPageAdmin($mine)));
+    $this->assertSame([$repoOther], $this->resultNids($this->visitPageAdmin($other)));
+    $this->assertEqualsCanonicalizing($everyone, $this->resultNids($this->visitPageAdmin($none)));
+    $this->assertEqualsCanonicalizing($everyone, $this->resultNids($this->visitPageAdmin($settled)));
+    // The pager's own parameter is not a filter.
+    $this->assertSame([$repoMine], $this->resultNids($this->visitPageAdmin($mine, ['items_per_page' => '10'])));
+  }
+
+  /**
+   * Filters in the address, and a submitted form, are left as they are.
+   */
+  public function testChosenFiltersBeatTheAssignedDefault(): void {
+    $mine = $this->createUser();
+    $repoMine = (int) $this->makeRepo('Mine', 'ready_for_review', ['field_repo_assigned_reviewer' => $mine->id()])->id();
+    $repoFree = (int) $this->makeRepo('Free')->id();
+    $both = [$repoMine, $repoFree];
+
+    foreach ([
+      'Show all' => ['assigned' => 'All'],
+      'a submitted form' => ['ms' => '1', 'title' => '', 'assigned' => 'All', 'moderation_state' => ['needs_attention' => 'needs_attention']],
+      'an emailed link' => ['moderation_state' => 'All'],
+      'a page of the full list' => ['page' => '0'],
+    ] as $case => $query) {
+      $this->assertEqualsCanonicalizing($both, $this->resultNids($this->visitPageAdmin($mine, $query)), $case);
+    }
+    $this->assertSame([$repoFree], $this->resultNids($this->visitPageAdmin($mine, ['title' => 'Free'])));
+    $this->assertSame([$repoFree], $this->resultNids($this->visitPageAdmin($mine, ['assigned' => 'none'])));
+  }
+
+  /**
+   * The page says when the default applied, and links to everyone's repos.
+   */
+  public function testAssignedDefaultIsAnnounced(): void {
+    $mine = $this->createUser();
+    $this->makeRepo('Mine', 'ready_for_review', ['field_repo_assigned_reviewer' => $mine->id()]);
+
+    $notice = static function (ViewExecutable $view): string {
+      $variables = ['view' => $view];
+      ood_software_preprocess_views_view($variables);
+      return (string) \Drupal::service('renderer')->renderInIsolation($variables['attachment_before']);
+    };
+    $view = $this->visitPageAdmin($mine);
+    $html = $notice($view);
+    $this->assertStringContainsString('assigned to you', $html);
+    $this->assertStringContainsString('/appverse/manage-repos?assigned=All', $html);
+    // The filter box shows what is applied, under its usual id.
+    $this->assertSame('me', $view->getExposedInput()['assigned']);
+    $this->assertSame('edit-assigned', $view->exposed_widgets['assigned']['#id']);
+
+    $variables = ['view' => $this->visitPageAdmin($mine, ['assigned' => 'me'])];
+    ood_software_preprocess_views_view($variables);
+    $this->assertArrayNotHasKey('attachment_before', $variables, 'Choosing the filter needs no explanation.');
   }
 
 }

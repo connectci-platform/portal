@@ -10,6 +10,7 @@ use Drupal\Core\Form\FormState;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Render\BubbleableMetadata;
 use Drupal\Core\Render\RenderContext;
+use Drupal\Core\Session\AnonymousUserSession;
 use Drupal\Core\Url;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\node\Entity\Node;
@@ -759,6 +760,120 @@ class ReviewWorklistPageTest extends KernelTestBase {
   }
 
   /**
+   * The Public Summary stays editable once the decision is sent (D8-3192).
+   *
+   * Nothing else posted is saved, no email goes out, and the earlier text is
+   * kept in an internal note.
+   */
+  public function testPublicSummaryEditableAfterDecision(): void {
+    $finding = $this->finding('QUA-03', 'low', 'warn', 'Tool summary');
+    $review = $this->makeReview(['root' => [$finding]], TRUE);
+    $review->set('field_arv_assessment', ['value' => 'First sumary.', 'format' => 'plain_text']);
+    $review->set('field_arv_contributor_response', ['value' => 'Sent.', 'format' => 'plain_text']);
+    $review->save();
+    [$pid] = $this->verdictPids($review);
+    $sent = (string) Node::load($review->id())->get('field_arv_sent_decisions')->value;
+    $this->assertStringContainsString('name="assessment"', $this->renderAs($this->reviewer, $review));
+
+    [, $formState] = $this->post($review, $this->keys($review) + [
+      'assessment' => 'First summary.',
+      'conclusion' => [$pid => 'accept'],
+      'response' => 'Forged.',
+      'new_note' => '',
+    ], 'op', 'Save', FALSE);
+    $this->assertSame([], $formState->getErrors());
+
+    $saved = Node::load($review->id());
+    $this->assertSame('First summary.', $saved->get('field_arv_assessment')->value);
+    $this->assertSame('Sent.', $saved->get('field_arv_contributor_response')->value);
+    $this->assertSame($sent, (string) $saved->get('field_arv_sent_decisions')->value);
+    $this->assertSame('request_changes', Paragraph::load($pid)->get('field_rvv_conclusion')->value);
+    $this->assertSame('Tool summary', Paragraph::load($finding->id())->get('field_rvf_summary')->value);
+    $this->assertSame([], $this->container->get('state')->get('system.test_mail_collector') ?? []);
+    $notes = $saved->get('field_arv_internal_notes')->referencedEntities();
+    $this->assertCount(1, $notes);
+    $this->assertStringContainsString('First sumary.', $notes[0]->get('field_rvn_text')->value);
+    $this->assertSame((int) $this->reviewer->id(), (int) $notes[0]->get('field_rvn_author')->target_id);
+    $this->assertLogged('changed the public summary');
+
+    // Saving again with only a note leaves the summary, and adds no second
+    // record of it, even though a browser posts its line breaks as CRLF.
+    $saved->set('field_arv_assessment', ['value' => "One.\nTwo.", 'format' => 'plain_text'])->save();
+    $this->post($review, $this->keys($review) + [
+      'assessment' => "One.\r\nTwo.",
+      'new_note' => 'A note.',
+    ], 'op', 'Save', FALSE);
+    $notes = Node::load($review->id())->get('field_arv_internal_notes')->referencedEntities();
+    $this->assertCount(2, $notes);
+    $this->assertSame('A note.', $notes[1]->get('field_rvn_text')->value);
+  }
+
+  /**
+   * Starting the next round keeps a summary and a note not yet saved.
+   */
+  public function testNextRoundKeepsUnsavedSummaryAndNote(): void {
+    $review = $this->makeReview(['root' => []], TRUE);
+    $review->set('field_arv_assessment', ['value' => 'Old text.', 'format' => 'plain_text'])->save();
+    $repo = Node::load($review->get('field_arv_repo')->target_id);
+    $repo->set('moderation_state', 'needs_adjustment')->save();
+    [, $formState] = $this->post($review, $this->keys($review) + [
+      'assessment' => 'New text.',
+      'new_note' => 'Fixed by email.',
+    ], 'op', 'Start the next round', FALSE);
+    $this->assertSame([], $formState->getErrors());
+    $saved = Node::load($review->id());
+    $this->assertSame('New text.', $saved->get('field_arv_assessment')->value);
+    $notes = array_map(static fn ($n): string => $n->get('field_rvn_text')->value, $saved->get('field_arv_internal_notes')->referencedEntities());
+    $this->assertCount(2, $notes);
+    $this->assertStringContainsString('Old text.', $notes[0]);
+    $this->assertSame('Fixed by email.', $notes[1]);
+    $this->assertSame('ready_for_review', Node::load($repo->id())->get('moderation_state')->value);
+  }
+
+  /**
+   * On a public review a new summary shows at once, and the review stays up.
+   */
+  public function testPublicSummaryEditOnPublishedReview(): void {
+    $review = $this->makeReview(['root' => []], TRUE);
+    $repo = Node::load($review->get('field_arv_repo')->target_id);
+    $repo->set('moderation_state', 'published')->save();
+    $review->set('field_arv_assessment', ['value' => 'Old text.', 'format' => 'plain_text']);
+    $review->set('moderation_state', 'published')->save();
+    $revisions = $this->revisionCount($review);
+    $mail = fn (): array => array_column($this->container->get('state')->get('system.test_mail_collector') ?? [], 'id');
+    // Publishing the repo above emails its owner; only the save is on trial.
+    $before = $mail();
+    [, $formState] = $this->post($review, $this->keys($review) + [
+      'assessment' => 'New text.',
+      'new_note' => '',
+    ], 'op', 'Save', FALSE);
+    $this->assertSame([], $formState->getErrors());
+    $saved = Node::load($review->id());
+    $this->assertTrue($saved->isPublished());
+    $this->assertSame('published', $saved->get('moderation_state')->value);
+    $this->assertSame($revisions, $this->revisionCount($review));
+    $this->assertSame($before, $mail());
+
+    $this->setCurrentUser(new AnonymousUserSession());
+    $this->pushRequest($review);
+    $form = $this->container->get('form_builder')->getForm(ReviewPageForm::class, $saved);
+    $html = (string) $this->container->get('renderer')->renderInIsolation($form);
+    $this->container->get('request_stack')->pop();
+    $this->assertStringContainsString('New text.', $html);
+    $this->assertStringNotContainsString('Old text.', $html);
+  }
+
+  /**
+   * Only the review's reviewers get the summary field, and not mid-update.
+   */
+  public function testPublicSummaryFieldAfterDecisionIsTheReviewers(): void {
+    $review = $this->makeReview(['root' => []], TRUE);
+    $this->assertStringNotContainsString('name="assessment"', $this->renderAs($this->owner, $review));
+    $this->assertStringNotContainsString('name="assessment"', $this->renderAs($this->reviewer, $review, 'view=public'));
+    $this->assertStringNotContainsString('name="assessment"', $this->renderAs($this->reviewer, $review, 'update=1'));
+  }
+
+  /**
    * While a sent decision is updated, Confirm saves through saveUpdate().
    */
   public function testConfirmInUpdateModeUsesSaveUpdate(): void {
@@ -793,6 +908,59 @@ class ReviewWorklistPageTest extends KernelTestBase {
     $this->assertSame($this->saveToken($review), (string) $form['arv_revision']['#value']);
     $this->assertTrue($form['#updating']);
     $this->assertSame('duplicate-' . $pid, $formState->get('arv_focus'));
+  }
+
+  /**
+   * A note typed while a sent decision is updated is saved, once (D8-3192).
+   */
+  public function testUpdateModeSavesTypedNote(): void {
+    $texts = static fn (NodeInterface $review): array => array_map(
+      static fn ($n): string => $n->get('field_rvn_text')->value,
+      Node::load($review->id())->get('field_arv_internal_notes')->referencedEntities(),
+    );
+    $review = $this->inferredReview($this->software('S'), TRUE);
+    $pid = $this->verdictPids($review)[0];
+    [$form, $formState] = $this->post($review, $this->keys($review, 'update=1') + [
+      'duplicate' => [$pid => ['note' => '']],
+      'response' => 'Sent.',
+      'new_note' => 'Typed before Confirm.',
+    ], 'confirm_duplicate__' . $pid, 'Confirm', TRUE, 'update=1');
+    $this->assertSame([], $formState->getErrors());
+    $this->assertSame(['Typed before Confirm.'], $texts($review));
+    $this->assertSame('', (string) $form['new_note']['#value'], 'Posting again does not add it twice.');
+
+    $this->post($review, $this->keys($review, 'update=1') + [
+      'response' => 'Sent again.',
+      'new_note' => 'Typed before sending.',
+    ], 'op', 'Send updated decision…', FALSE, 'update=1');
+    $this->assertSame(['Typed before Confirm.', 'Typed before sending.'], $texts($review));
+  }
+
+  /**
+   * A stale sent page saves nothing, and its summary still reads as unsaved.
+   */
+  public function testStaleSentPageKeepsNewerSummary(): void {
+    foreach (['Save', 'Start the next round'] as $button) {
+      $review = $this->makeReview(['root' => []], TRUE);
+      $review->set('field_arv_assessment', ['value' => 'Old.', 'format' => 'plain_text'])->save();
+      $repo = Node::load($review->get('field_arv_repo')->target_id);
+      $repo->set('moderation_state', 'needs_adjustment')->save();
+      $keys = $this->keys($review);
+      // Another reviewer saves meanwhile.
+      $node = Node::load($review->id());
+      $node->set('field_arv_assessment', ['value' => 'Newer.', 'format' => 'plain_text']);
+      $this->container->get('ood_software.review_saver')->save($node, 'Other reviewer');
+
+      [$form] = $this->post($review, $keys + ['assessment' => 'Mine.', 'new_note' => 'My note.'], 'op', $button, FALSE);
+      $saved = Node::load($review->id());
+      $this->assertSame('Newer.', $saved->get('field_arv_assessment')->value, $button);
+      $this->assertTrue($saved->get('field_arv_internal_notes')->isEmpty(), $button);
+      $this->assertSame('needs_adjustment', Node::load($repo->id())->get('moderation_state')->value, $button);
+      // What was typed is shown again, next to what is saved, which the
+      // script compares it with before the reviewer leaves.
+      $this->assertSame('Mine.', $form['assessment']['#value'], $button);
+      $this->assertSame('Newer.', $form['assessment']['#attributes']['data-arv-saved'], $button);
+    }
   }
 
   /**

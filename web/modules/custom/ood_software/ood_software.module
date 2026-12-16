@@ -606,7 +606,7 @@ function _ood_software_repo_has_review(NodeInterface $repo): bool {
  * (D8-2930). The single selects show their "All" option as "- Any -" rather
  * than a placeholder, so no blank option sits beside it (D8-2930).
  *
- * @param array<string, mixed> $form
+ * @param array<mixed> $form
  */
 function ood_software_form_views_exposed_form_alter(array &$form, FormStateInterface $form_state): void {
   $view = $form_state->getStorage()['view'] ?? NULL;
@@ -3305,11 +3305,8 @@ function _ood_software_build_hub_row(\Drupal\node\NodeInterface $repo): array {
   // Reuse the per-app builder so the tag structure is identical to the table.
   $singleAppTags = NULL;
   if ($appCount === 1) {
-    $only = reset($memberApps);
-    if ($only instanceof \Drupal\node\NodeInterface) {
-      $built = _ood_software_build_hub_app($only, $isInferred, $repo->isPublished(), (string) $repoSlug, $repoHasAlias);
-      $singleAppTags = $built['tags'] ?? NULL;
-    }
+    $built = _ood_software_build_hub_app(reset($memberApps), $isInferred, $repo->isPublished(), (string) $repoSlug, $repoHasAlias);
+    $singleAppTags = $built['tags'] ?? NULL;
   }
 
   $isAdmin = \Drupal::currentUser()->hasPermission('administer appverse content');
@@ -3585,17 +3582,74 @@ function _ood_software_build_hub_app(\Drupal\node\NodeInterface $app, bool $pare
  * turns into every state. This hook runs at the top of ViewExecutable::build(),
  * before the filters and the exposed form read the input. A first visit and
  * Reset carry no marker, so they keep the default.
+ *
+ * Those two also list the viewer's own repos when any need attention
+ * (D8-3194). Any filter in the address, as the hub's emails carry, is left as
+ * it is, and so is a page number on its own: it is a page of everyone's list,
+ * since the pages of a list opened this way carry assigned=me. The exposed
+ * input leaves the page number out, so it is read from the request.
  */
 function ood_software_views_pre_build(ViewExecutable $view): void {
   if ($view->id() !== 'my_appverse' || $view->current_display !== 'page_admin') {
     return;
   }
   $input = $view->getExposedInput();
+  $names = ['ms' => TRUE];
+  foreach ($view->display_handler->getOption('filters') ?? [] as $filter) {
+    if (!empty($filter['exposed'])) {
+      $names[$filter['expose']['identifier']] = TRUE;
+    }
+  }
+  if (array_intersect_key($input, $names) === [] && !$view->getRequest()->query->has('page') && _ood_software_hub_viewer_has_work()) {
+    $view->setExposedInput(['assigned' => 'me'] + $input);
+    // For the line above the list (ood_software_preprocess_views_view()).
+    $view->element['#ood_software_assigned_default'] = TRUE;
+    return;
+  }
   if (($input['ms'] ?? NULL) !== OOD_SOFTWARE_HUB_SUBMITTED_MARKER || !empty($input['moderation_state'])) {
     return;
   }
   $input['moderation_state'] = 'All';
   $view->setExposedInput($input);
+}
+
+/**
+ * Whether the viewer is assigned a repo that Manage Repos would list now.
+ *
+ * Runs the list itself with Assigned to me, so the two cannot disagree on
+ * what needs attention. Its filters are not exposed here: a second exposed
+ * form on the page would change the ids of the real one's fields.
+ */
+function _ood_software_hub_viewer_has_work(): bool {
+  if (\Drupal::currentUser()->isAnonymous()) {
+    return FALSE;
+  }
+  $view = \Drupal\views\Views::getView('my_appverse');
+  if ($view === NULL || !$view->setDisplay('page_admin')) {
+    return FALSE;
+  }
+  $filters = [];
+  foreach ($view->display_handler->getOption('filters') as $id => $filter) {
+    if (!empty($filter['exposed']) && !in_array($id, ['moderation_state', 'ood_assigned_reviewer'], TRUE)) {
+      continue;
+    }
+    $filters[$id] = ['exposed' => FALSE] + $filter;
+  }
+  if (!isset($filters['ood_assigned_reviewer'])) {
+    return FALSE;
+  }
+  $filters['ood_assigned_reviewer']['value'] = ['me'];
+  $view->display_handler->setOption('filters', $filters);
+  $view->display_handler->setOption('pager', ['type' => 'some', 'options' => ['items_per_page' => 1, 'offset' => 0]]);
+  // Reads as a submitted form, so ood_software_views_pre_build() leaves this
+  // run alone; as a first visit it would ask this again, without end.
+  // @phpstan-ignore argument.type (core documents strings only; this multi-select takes an array)
+  $view->setExposedInput([
+    'ms' => OOD_SOFTWARE_HUB_SUBMITTED_MARKER,
+    'moderation_state' => ['needs_attention' => 'needs_attention'],
+  ]);
+  $view->execute();
+  return $view->result !== [];
 }
 
 /**
@@ -3617,13 +3671,24 @@ function ood_software_views_pre_render(\Drupal\views\ViewExecutable $view): void
  *
  * Adds an "Add a repo" button to the user hub (page_user), linking to
  * /appverse/add-repo. Not on the admin manage-repos display — adding a repo is
- * a contributor action, not a reviewer one.
+ * a contributor action, not a reviewer one. There, says when the list opened
+ * on the viewer's own repos, with a way to everyone's (D8-3194).
  *
  * @param array<string, mixed> $variables
  */
 function ood_software_preprocess_views_view(array &$variables): void {
   if (($variables['view'] ?? NULL) === NULL || $variables['view']->id() !== 'my_appverse') {
     return;
+  }
+  if ($variables['view']->current_display === 'page_admin' && !empty($variables['view']->element['#ood_software_assigned_default'])) {
+    $variables['attachment_before']['ood_software_assigned_default'] = [
+      '#type' => 'html_tag',
+      '#tag' => 'p',
+      '#attributes' => ['class' => ['appverse-hub-assigned-default']],
+      '#value' => t('Showing the repos assigned to you that need attention. <a href=":url">Show all</a>', [
+        ':url' => \Drupal\Core\Url::fromUserInput('/appverse/manage-repos', ['query' => ['assigned' => 'All']])->toString(),
+      ]),
+    ];
   }
   if (($variables['view']->current_display ?? NULL) !== 'page_user') {
     return;
