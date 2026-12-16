@@ -640,7 +640,7 @@ function ood_software_form_views_exposed_form_alter(array &$form, FormStateInter
     // An emptied box submits the "ms" marker with no states, which
     // ood_software_views_pre_build() reads as "All" rather than as a first
     // visit, so Clear is safe here (D8-2930).
-    'moderation_state_links' => _ood_software_select_links('moderation_state', TRUE, $view->getUrl()->setOption('query', $query), t('Select every state. Needs attention is not added, since it overlaps them.'), [ReviewState::NEEDS_ATTENTION]),
+    'moderation_state_links' => _ood_software_select_links('moderation_state', TRUE, $view->getUrl()->setOption('query', $query), t('Select every review state. Needs attention is not added, since it overlaps them.'), [ReviewState::NEEDS_ATTENTION]),
   ];
   // The filter and its links share one wrapper, so they sit under the box in
   // the same grid cell. An element #description is not used: the site
@@ -3593,6 +3593,11 @@ function ood_software_views_pre_build(ViewExecutable $view): void {
     return;
   }
   $input = $view->getExposedInput();
+  $mapped = _ood_software_hub_map_old_states($input);
+  if ($mapped !== $input) {
+    $input = $mapped;
+    $view->setExposedInput($input);
+  }
   $names = ['ms' => TRUE];
   foreach ($view->display_handler->getOption('filters') ?? [] as $filter) {
     if (!empty($filter['exposed'])) {
@@ -3610,6 +3615,57 @@ function ood_software_views_pre_build(ViewExecutable $view): void {
   }
   $input['moderation_state'] = 'All';
   $view->setExposedInput($input);
+}
+
+/**
+ * Reads an address from when Manage Repos filtered by moderation state.
+ *
+ * Bookmarks and sent emails carry those values, and the filter form rejects
+ * an option it does not have. Published and archived were about the catalog,
+ * so on their own they become the In catalog filter; beside another state
+ * there is no one filter that means the same, and the other state is kept
+ * (D8-3195).
+ *
+ * @param array<string, mixed> $input
+ *   The exposed input.
+ *
+ * @return array<string, mixed>
+ *   The input with current values only.
+ */
+function _ood_software_hub_map_old_states(array $input): array {
+  $picked = $input['moderation_state'] ?? NULL;
+  if (empty($picked) || $picked === 'All') {
+    return $input;
+  }
+  $current = [ReviewState::NEEDS_ATTENTION, ...AppverseStates::REVIEW_VALUES];
+  $old = [
+    'appverse_editorial-draft' => AppverseStates::NOT_SUBMITTED,
+    'appverse_editorial-ready_for_review' => AppverseStates::IN_REVIEW,
+    'appverse_editorial-needs_adjustment' => AppverseStates::CHANGES_REQUESTED,
+    'appverse_editorial-declined' => AppverseStates::DECLINED,
+  ];
+  $oldCatalog = [
+    'appverse_editorial-published' => AppverseStates::LIVE,
+    'appverse_editorial-archived' => AppverseStates::ARCHIVED,
+  ];
+  $states = $catalog = [];
+  foreach (array_filter((array) $picked, 'is_string') as $value) {
+    if (isset($oldCatalog[$value])) {
+      $catalog[$oldCatalog[$value]] = TRUE;
+      continue;
+    }
+    $value = $old[$value] ?? $value;
+    if (in_array($value, $current, TRUE)) {
+      $states[$value] = $value;
+    }
+  }
+  if ($states !== []) {
+    return ['moderation_state' => $states] + $input;
+  }
+  if (count($catalog) === 1) {
+    $input += ['catalog' => array_key_first($catalog)];
+  }
+  return ['moderation_state' => 'All'] + $input;
 }
 
 /**
@@ -3670,8 +3726,9 @@ function ood_software_views_pre_render(\Drupal\views\ViewExecutable $view): void
  *
  * Adds an "Add a repo" button to the user hub (page_user), linking to
  * /appverse/add-repo. Not on the admin manage-repos display — adding a repo is
- * a contributor action, not a reviewer one. There, says when the list opened
- * on the viewer's own repos, with a way to everyone's (D8-3194).
+ * a contributor action, not a reviewer one. There, explains In catalog and
+ * Review (D8-3195), and says when the list opened on the viewer's own repos,
+ * with a way to everyone's (D8-3194).
  *
  * @param array<string, mixed> $variables
  */
@@ -3689,6 +3746,9 @@ function ood_software_preprocess_views_view(array &$variables): void {
       ]),
     ];
   }
+  if ($variables['view']->current_display === 'page_admin') {
+    $variables['attachment_before']['ood_software_states_help'] = _ood_software_hub_states_help();
+  }
   if (($variables['view']->current_display ?? NULL) !== 'page_user') {
     return;
   }
@@ -3703,6 +3763,43 @@ function ood_software_preprocess_views_view(array &$variables): void {
     $variables['header'] = [];
   }
   $variables['header']['ood_software_add_repo'] = $button;
+}
+
+/**
+ * What In catalog and Review mean, folded away above the Manage Repos list.
+ *
+ * @return array<string, mixed>
+ *   The render array.
+ */
+function _ood_software_hub_states_help(): array {
+  $list = static function (array $meanings, callable $label): array {
+    $items = [];
+    foreach ($meanings as $value => $meaning) {
+      $items[] = ['#markup' => '<strong>' . $label($value) . '</strong>: ' . $meaning];
+    }
+    return ['#theme' => 'item_list', '#items' => $items];
+  };
+  return [
+    '#type' => 'details',
+    '#title' => t('What these mean'),
+    '#attributes' => ['class' => ['appverse-hub-states-help']],
+    'catalog' => ['#markup' => '<p>' . t('<strong>In catalog</strong> is about the repo or app: can the public find it?') . '</p>'],
+    'catalog_values' => $list([
+      AppverseStates::LIVE => t('in the public catalog.'),
+      AppverseStates::NOT_LIVE => t('not in the public catalog.'),
+      AppverseStates::ARCHIVED => t('taken out of use.'),
+    ], AppverseStates::catalogLabel(...)),
+    'review' => ['#markup' => '<p>' . t('<strong>Review</strong> is about its latest review: where does it stand?') . '</p>'],
+    'review_values' => $list([
+      AppverseStates::NOT_SUBMITTED => t('the contributor has not sent it for review.'),
+      AppverseStates::IN_REVIEW => t('sent for review, with no decision yet.'),
+      AppverseStates::CHANGES_REQUESTED => t('waiting for the contributor to fix something and re-submit.'),
+      AppverseStates::ACCEPTED => t('a reviewer accepted it.'),
+      AppverseStates::DECLINED => t('a reviewer turned it down.'),
+      AppverseStates::NOT_REVIEWED => t('listed before reviews existed.'),
+    ], AppverseStates::reviewLabel(...)),
+    'both' => ['#markup' => '<p>' . t('A repo can be Live with Changes requested: the listed version stays up while its update is fixed.') . '</p>'],
+  ];
 }
 
 /**

@@ -756,6 +756,18 @@ header:has(> .appverse-hub-add-repo) {
   text-decoration: underline;
 }
 
+/* What In catalog and Review mean, folded above the Manage Repos list. */
+.appverse-hub-states-help {
+  margin: 0 0 1rem;
+  font-size: 0.875rem;
+}
+.appverse-hub-states-help summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.appverse-hub-states-help p { margin: 0.5rem 0 0.25rem; }
+.appverse-hub-states-help ul { margin: 0 0 0.5rem; padding-left: 1.25rem; }
+
 /* The Needs attention explanation under the moderation box: help text, not a
    control, so it is quiet. */
 .appverse-hub-field-help {

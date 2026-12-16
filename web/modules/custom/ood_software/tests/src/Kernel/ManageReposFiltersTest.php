@@ -1178,6 +1178,7 @@ class ManageReposFiltersTest extends KernelTestBase {
       'Show all' => ['assigned' => 'All'],
       'a submitted form' => ['ms' => '1', 'title' => '', 'assigned' => 'All', 'moderation_state' => ['needs_attention' => 'needs_attention']],
       'an emailed link' => ['moderation_state' => 'All'],
+      'In catalog alone' => ['moderation_state' => 'All', 'catalog' => 'not_live'],
       'a page of the full list' => ['page' => '0'],
     ] as $case => $query) {
       $this->assertEqualsCanonicalizing($both, $this->resultNids($this->visitPageAdmin($mine, $query)), $case);
@@ -1208,7 +1209,92 @@ class ManageReposFiltersTest extends KernelTestBase {
 
     $variables = ['view' => $this->visitPageAdmin($mine, ['assigned' => 'me'])];
     ood_software_preprocess_views_view($variables);
-    $this->assertArrayNotHasKey('attachment_before', $variables, 'Choosing the filter needs no explanation.');
+    $this->assertArrayNotHasKey('ood_software_assigned_default', $variables['attachment_before'], 'Choosing the filter needs no explanation.');
+  }
+
+  /**
+   * In catalog on its own is a chosen filter, so the assigned default is off.
+   */
+  public function testCatalogAloneKeepsAFirstVisitsDefaultOff(): void {
+    $mine = $this->createUser();
+    $this->makeRepo('Mine', 'ready_for_review', ['field_repo_assigned_reviewer' => $mine->id()]);
+    $view = $this->visitPageAdmin($mine, ['catalog' => 'live']);
+    $this->assertArrayNotHasKey('assigned', $view->getExposedInput());
+  }
+
+  /**
+   * Links saved or emailed before D8-3195 still open a list.
+   *
+   * @param string|array<int|string, string> $old
+   *   The moderation_state in the address.
+   * @param string|string[] $review
+   *   The Review values it stands for now.
+   * @param string|null $catalog
+   *   The In catalog value, if any.
+   *
+   * @dataProvider oldStateLinks
+   */
+  public function testOldStateLinksStillOpenAList(string|array $old, string|array $review, ?string $catalog = NULL): void {
+    $this->makeRepo('Any', 'draft');
+    $view = $this->visitPageAdmin($this->createUser(), ['moderation_state' => $old]);
+    $this->assertSame([], \Drupal::messenger()->messagesByType('error'));
+    $this->assertEmpty($view->build_info['abort'] ?? FALSE, 'The filter form accepted the values.');
+    $input = $view->getExposedInput();
+    $this->assertSame($review, is_array($input['moderation_state']) ? array_values($input['moderation_state']) : $input['moderation_state']);
+    $this->assertSame($catalog, $input['catalog'] ?? NULL);
+  }
+
+  /**
+   * Old addresses and what they mean now.
+   *
+   * @return array<string, array<int, mixed>>
+   *   The cases.
+   */
+  public static function oldStateLinks(): array {
+    $e = 'appverse_editorial-';
+    return [
+      'draft' => [[$e . 'draft'], ['not_submitted']],
+      'ready for review' => [[$e . 'ready_for_review'], ['in_review']],
+      'needs adjustment' => [[$e . 'needs_adjustment'], ['changes_requested']],
+      'declined' => [[$e . 'declined'], ['declined']],
+      'the old emails\' two states' => [[$e . 'ready_for_review', $e . 'needs_adjustment'], ['in_review', 'changes_requested']],
+      'a plain string' => [$e . 'draft', ['not_submitted']],
+      'published' => [[$e . 'published'], 'All', 'live'],
+      'archived' => [[$e . 'archived'], 'All', 'archived'],
+      'published and archived' => [[$e . 'published', $e . 'archived'], 'All'],
+      'published with draft' => [[$e . 'published', $e . 'draft'], ['not_submitted']],
+      'published with needs attention' => [['needs_attention', $e . 'published'], ['needs_attention']],
+      'a typo' => [['nonsense'], 'All'],
+      'another workflow' => [['editorial-draft'], 'All'],
+      'new values' => [['in_review', 'declined'], ['in_review', 'declined']],
+      'needs attention, keyed' => [['needs_attention' => 'needs_attention'], ['needs_attention']],
+      'All' => ['All', 'All'],
+    ];
+  }
+
+  /**
+   * Manage Repos explains the two states; My Appverse does not need to.
+   */
+  public function testExplanationIsOnManageReposOnly(): void {
+    $render = static function (string $display): string {
+      $view = Views::getView('my_appverse');
+      $view->setDisplay($display);
+      $variables = ['view' => $view];
+      ood_software_preprocess_views_view($variables);
+      $build = $variables['attachment_before'] ?? [];
+      return (string) \Drupal::service('renderer')->renderInIsolation($build);
+    };
+    $html = $render('page_admin');
+    $this->assertStringContainsString('What these mean', $html);
+    $this->assertStringContainsString('appverse-hub-states-help', $html);
+    $this->assertDoesNotMatchRegularExpression('/<details[^>]* open/', $html, 'Closed at first.');
+    foreach ([AppverseStates::LIVE, AppverseStates::NOT_LIVE, AppverseStates::ARCHIVED] as $value) {
+      $this->assertStringContainsString('<strong>' . AppverseStates::catalogLabel($value) . '</strong>', $html);
+    }
+    foreach (AppverseStates::REVIEW_VALUES as $value) {
+      $this->assertStringContainsString('<strong>' . AppverseStates::reviewLabel($value) . '</strong>', $html);
+    }
+    $this->assertStringNotContainsString('What these mean', $render('page_user'));
   }
 
 }
