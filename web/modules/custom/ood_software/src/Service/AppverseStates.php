@@ -110,7 +110,9 @@ final class AppverseStates {
    *   A key for detailLabel(), or NULL when the value says it all.
    */
   public static function detail(string $review, ?string $runStatus, bool $reviewStarted, bool $readyToPublish, bool $newReport): ?string {
-    if ($readyToPublish) {
+    // During a round the new check is what matters, even while an app accepted
+    // in the last one can still be published.
+    if ($readyToPublish && $review !== self::IN_REVIEW) {
       return 'ready_to_publish';
     }
     if ($review === self::CHANGES_REQUESTED && $newReport) {
@@ -123,7 +125,9 @@ final class AppverseStates {
       'in_progress' => 'running',
       'error' => 'failed',
       'complete' => $reviewStarted ? 'reviewing' : 'waiting',
-      default => 'queued',
+      'pending' => 'queued',
+      // Nothing recorded: not sent yet, or sending it failed.
+      default => 'not_started',
     };
   }
 
@@ -159,6 +163,7 @@ final class AppverseStates {
    */
   public static function detailLabel(?string $key): string {
     return (string) match ($key) {
+      'not_started' => t('automated check not started'),
       'queued' => t('automated check queued'),
       'running' => t('automated check running'),
       'failed' => t('automated check failed'),

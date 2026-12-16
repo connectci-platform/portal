@@ -221,7 +221,7 @@ class RepoStatesTest extends KernelTestBase {
    */
   public function testSubmittedRepoIsInReview(): void {
     [$repo, $apps] = $this->repo('ready_for_review', ['ready_for_review']);
-    $this->assertStates('not_live', 'in_review', 'queued', $repo);
+    $this->assertStates('not_live', 'in_review', 'not_started', $repo);
     $this->assertSame(['catalog' => 'not_live', 'review' => 'in_review'], $this->states($repo)['apps'][$apps[0]->id()]);
     $this->assertSame(1, $this->states($repo)['round']);
   }
@@ -339,7 +339,7 @@ class RepoStatesTest extends KernelTestBase {
     $this->move($apps[1], 'needs_adjustment');
     $this->assertStates('live', 'changes_requested', NULL, $repo);
     $this->move($apps[1], 'ready_for_review');
-    $this->assertStates('live', 'in_review', 'queued', $repo);
+    $this->assertStates('live', 'in_review', 'not_started', $repo);
     $this->assertSame(2, $this->states($repo)['round']);
   }
 
@@ -385,8 +385,24 @@ class RepoStatesTest extends KernelTestBase {
   public function testResubmittedBeforeItsCheckIsRecorded(): void {
     [$repo, $apps] = $this->repo('ready_for_review', ['ready_for_review']);
     $this->review($repo, $apps, ['request_changes']);
-    $this->assertStates('not_live', 'in_review', 'queued', $repo);
+    $this->assertStates('not_live', 'in_review', 'not_started', $repo);
     $this->assertSame(2, $this->states($repo)['round']);
+  }
+
+  /**
+   * The round stays the one the decision was made in.
+   */
+  public function testRoundOfAFinalDecision(): void {
+    foreach (['accept' => 'accepted', 'reject' => 'declined'] as $decision => $value) {
+      [$repo, $apps] = $this->repo('ready_for_review', ['ready_for_review'], ['field_review_status' => 'complete']);
+      $this->review($repo, $apps, ['request_changes']);
+      $this->review($repo, $apps, [$decision]);
+      $state = $decision === 'accept' ? 'published' : 'declined';
+      $this->move($apps[0], $state);
+      $this->move($repo, $state);
+      $states = $this->states($repo);
+      $this->assertSame([$value, 2], [$states['review'], $states['round']]);
+    }
   }
 
   /**

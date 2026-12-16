@@ -156,12 +156,15 @@ class AppverseStatesTest extends UnitTestCase {
    */
   public static function details(): array {
     return [
-      ['in_review', NULL, FALSE, FALSE, FALSE, 'automated check queued'],
+      ['in_review', NULL, FALSE, FALSE, FALSE, 'automated check not started'],
       ['in_review', 'pending', FALSE, FALSE, FALSE, 'automated check queued'],
       ['in_review', 'in_progress', FALSE, FALSE, FALSE, 'automated check running'],
       ['in_review', 'error', FALSE, FALSE, FALSE, 'automated check failed'],
       ['in_review', 'complete', FALSE, FALSE, FALSE, 'waiting for a reviewer'],
       ['in_review', 'complete', TRUE, FALSE, FALSE, 'reviewer working'],
+      // An app accepted last round can still be published, but what the
+      // reviewer needs to know is how this round's check went.
+      ['in_review', 'error', TRUE, TRUE, FALSE, 'automated check failed'],
       ['accepted', 'complete', TRUE, TRUE, FALSE, 'ready to publish'],
       ['changes_requested', 'complete', TRUE, TRUE, FALSE, 'ready to publish'],
       ['changes_requested', 'complete', FALSE, FALSE, TRUE, 'new report ready'],

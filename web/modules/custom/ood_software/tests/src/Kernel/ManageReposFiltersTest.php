@@ -730,7 +730,7 @@ class ManageReposFiltersTest extends KernelTestBase {
     $this->assertContains('js-choices', $form['moderation_state']['#attributes']['class'] ?? []);
     $this->assertContains('choices_ui/choices', $form['moderation_state']['#attached']['library'] ?? []);
     $this->assertSame([
-      'needs_attention' => 'Needs attention (any state)',
+      'needs_attention' => 'Needs attention',
       'not_submitted' => 'Not submitted',
       'in_review' => 'In review',
       'changes_requested' => 'Changes requested',

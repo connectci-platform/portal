@@ -3501,7 +3501,7 @@ function _ood_software_build_hub_app(\Drupal\node\NodeInterface $app, bool $pare
   // Why an accepted app is not in the catalog.
   $catalogHint = '';
   if ($states['review'] === AppverseStates::ACCEPTED && $states['catalog'] === AppverseStates::NOT_LIVE) {
-    $catalogHint = $repoPublished ? t('Publishing the app lists it.') : t('The app is accepted, but its repo is not live.');
+    $catalogHint = $repoPublished ? t('Not listed until a reviewer publishes it.') : t('The app is accepted, but its repo is not live.');
   }
 
   // Resolved implementation tags (chips) + unresolved (flagged, with a

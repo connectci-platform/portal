@@ -80,7 +80,7 @@ class ReviewState extends InOperator {
    *   The options.
    */
   public function getValueOptions() {
-    $this->valueOptions = [self::NEEDS_ATTENTION => $this->t('Needs attention (any state)')];
+    $this->valueOptions = [self::NEEDS_ATTENTION => $this->t('Needs attention')];
     foreach (AppverseStates::REVIEW_VALUES as $value) {
       $this->valueOptions[$value] = AppverseStates::reviewLabel($value);
     }

@@ -84,7 +84,9 @@ final class RepoStates {
       'detail' => AppverseStates::detail($review, $facts['run_status'], $facts['review_started'], $facts['ready_to_publish'], $facts['new_report']),
       'count' => $count,
       'total' => $count ? count($values) : 0,
-      'round' => $review === AppverseStates::IN_REVIEW ? $sentBack + 1 : max(1, $sentBack),
+      // Each time it was sent back ended a round. Changes requested is the end
+      // of the latest one; anything else is the round after.
+      'round' => $review === AppverseStates::CHANGES_REQUESTED ? max(1, $sentBack) : $sentBack + 1,
       'ready_to_publish' => $facts['ready_to_publish'],
       'apps' => $apps,
     ];
