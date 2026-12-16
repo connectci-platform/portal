@@ -127,9 +127,16 @@
       // Cards carry their own endpoint and never ask for a GitHub check.
       once('ood-review-status', '[data-review-status-url]', context).forEach((card) => {
         startPoller(card.dataset.reviewStatusUrl, (data) => {
+          // Set even when empty, so a label that no longer holds goes away.
           const step = card.querySelector('[data-review-step]');
-          if (step && data.step_label) {
-            step.textContent = data.step_label;
+          if (step && typeof data.detail_label === 'string') {
+            step.textContent = data.detail_label;
+          }
+          // A report on a live repo moves it to In review when it arrives.
+          const value = card.querySelector('[data-review-value]');
+          if (value && data.review_label) {
+            value.textContent = data.review_label;
+            value.className = 'badge badge-' + data.review_modifier;
           }
           const link = card.querySelector('[data-review-link]');
           if (link && data.review_url) {

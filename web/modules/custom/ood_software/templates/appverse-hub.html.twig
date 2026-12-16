@@ -6,7 +6,7 @@
  * @var hub - structured row data from _ood_software_build_hub_row().
  *
  * Header cluster, left→right:
- *   [status badge] | [pencil — inferred+can_edit] | Submitted <ts>
+ *   [pencil — inferred+can_edit] | Submitted <ts>
  *   | [github] | [catalog] | [owner name][email — admin]
  *   | [labelled actions + Actions menu]
  */
@@ -14,8 +14,8 @@
 {# The id is the anchor a card action returns to (see
    _ood_software_hub_action_form()), so the reviewer lands on this card. #}
 {# An in-flight card is patched in place by the review-status poller when the
-   report finishes (D8-2931): the chip is the step label, the link opens the
-   review, and the hidden form is the rerun action. #}
+   report finishes (D8-2931): the Review value and its detail change, the
+   link opens the review, and the hidden form is the rerun action. #}
 {% if hub.review.in_flight %}{{ attach_library('ood_software/review_status') }}{% endif %}
 {% if hub.actions.assign %}{{ attach_library('ood_software/hub_assign') }}{% endif %}
 <article id="appverse-repo-{{ hub.repo_id }}" class="appverse-hub-card state-{{ hub.moderation_state }}"{% if hub.review.in_flight %} data-review-status-url="/appverse/repo/{{ hub.repo_id }}/review-status"{% endif %}>
@@ -68,13 +68,6 @@
     </div>
 
     <div class="appverse-hub-card__cell appverse-hub-card__cell--status">
-      {# Where the repo is in review is the progress line below the header
-         (appverse-planning#31); these badges are what it does not show. #}
-      {% if hub.unpublished_after_publish %}
-        <span class="badge badge-warning badge--hint" title="{{ 'Was published, then unpublished. Only an admin can republish it.'|t }}">{{ hub.is_admin ? 'Unpublished'|t : 'Unpublished — admin must republish'|t }}</span>
-      {% elseif hub.moderation_state == 'archived' or hub.live_update %}
-        <span class="badge badge-{{ hub.status.modifier }} badge--hint" title="{{ hub.status.description }}">{{ hub.status.label }}</span>
-      {% endif %}
       {% if hub.has_validation_issues %}
         <span class="badge badge-error badge--hint" title="{{ 'The last sync found problems in appverse.yml or the app files; see the edit page.'|t }}">{{ 'Validation errors'|t }}</span>
       {% endif %}
@@ -153,12 +146,30 @@
     </div>
   </header>
 
-  {# Where the repo is, in one chip. The full five-step line is a lot to scan
-     down a list, so it lives on the review page and the card carries this
-     (appverse-planning#55). Contributors keep their sentence, which says what
-     to do next when it is their turn. #}
+  {# The two states, always named, so nobody has to guess what a word is about
+     (D8-3195): whether the public can find the repo, and where its review
+     stands. The full five-step line lives on the review page. Contributors
+     keep their sentence, which says what to do next when it is their turn. #}
   <div class="appverse-hub-card__progress">
-    <span class="badge badge-{{ hub.progress_chip.modifier }} appverse-hub-card__progress-chip"{% if hub.review.in_flight %} data-review-step{% endif %}>{{ hub.progress_chip.label }}</span>
+    <dl class="appverse-hub-card__states">
+      <div>
+        <dt>{{ 'In catalog:'|t }}</dt>
+        <dd><span class="badge badge-{{ hub.catalog.modifier }}">{{ hub.catalog.label }}</span></dd>
+      </div>
+      <div>
+        <dt>{{ 'Review:'|t }}</dt>
+        <dd>
+          <span class="badge badge-{{ hub.review_state.modifier }}"{% if hub.review.in_flight %} data-review-value{% endif %}>{{ hub.review_state.label }}</span>
+          {% if hub.review_note %}<span class="appverse-hub-card__review-note">({{ hub.review_note }})</span>{% endif %}
+          {# Empty for a contributor. Kept while a check runs so the poller has
+             somewhere to write. #}
+          {% if hub.review_detail or hub.review.in_flight %}<span class="appverse-hub-card__review-detail"{% if hub.review.in_flight %} data-review-step{% endif %}>{{ hub.review_detail }}</span>{% endif %}
+        </dd>
+      </div>
+    </dl>
+    {% if hub.catalog_hint %}
+      <p class="appverse-hub-card__progress-sentence">{{ hub.catalog_hint }}</p>
+    {% endif %}
     {% if hub.review.in_flight %}
       {# Hidden until the run finishes; the link is the review once there is one. #}
       {% if not hub.review.review_url %}<a href="#" class="appverse-hub-card__action-btn" data-review-link hidden>{{ 'Open review'|t }}</a>{% endif %}
@@ -243,7 +254,8 @@
             <th>{{ 'Subpath'|t }}</th>
             <th>{{ 'Software'|t }}</th>
             <th>{{ 'Implementation'|t }}</th>
-            <th>{{ 'Status'|t }}</th>
+            <th>{{ 'In catalog'|t }}</th>
+            <th>{{ 'Review'|t }}</th>
           </tr>
         </thead>
         <tbody>
@@ -288,7 +300,11 @@
                 {% endfor %}
               </td>
               <td>
-                <span class="badge badge-{{ app.status.modifier }}{{ app.status.description ? ' badge--hint' }}" {% if app.status.description %}title="{{ app.status.description }}"{% endif %}>{{ app.status.label }}</span>
+                <span class="badge badge-{{ app.catalog.modifier }}">{{ app.catalog.label }}</span>
+                {% if app.catalog_hint %}<span class="appverse-hub-apps-table__hint">{{ app.catalog_hint }}</span>{% endif %}
+              </td>
+              <td>
+                <span class="badge badge-{{ app.review_state.modifier }}">{{ app.review_state.label }}</span>
                 {% if app.edit_url %}
                   <a href="{{ app.edit_url }}" class="appverse-hub-card__icon-btn"
                      title="{{ 'Edit'|t }}" aria-label="{{ 'Edit @t'|t({'@t': app.title}) }}">

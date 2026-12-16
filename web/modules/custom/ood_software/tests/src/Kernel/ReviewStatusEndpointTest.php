@@ -69,6 +69,8 @@ class ReviewStatusEndpointTest extends KernelTestBase {
       'node.type.appverse_app',
       'node.type.appverse_review',
       'workflows.workflow.appverse_editorial',
+      'field.storage.node.field_appverse_repo',
+      'field.field.node.appverse_app.field_appverse_repo',
       'field.storage.node.field_repo_url',
       'field.field.node.appverse_repo.field_repo_url',
       'field.storage.node.field_review_status',
@@ -208,7 +210,7 @@ class ReviewStatusEndpointTest extends KernelTestBase {
     $this->setCurrentUser($this->reviewer);
     $response = $this->get((int) $repo->id());
     $body = $this->json($response);
-    $keys = ['in_flight', 'status', 'latest_review', 'latest_review_url', 'step_label', 'review_url'];
+    $keys = ['in_flight', 'status', 'latest_review', 'latest_review_url', 'detail_label', 'review_label', 'review_modifier', 'review_url'];
     $this->assertEqualsCanonicalizing($keys, array_keys($body));
     $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
   }
@@ -234,7 +236,9 @@ class ReviewStatusEndpointTest extends KernelTestBase {
     $this->assertSame('pending', $body['status']);
     $this->assertNull($body['latest_review']);
     $this->assertNull($body['review_url']);
-    $this->assertNotSame('', $body['step_label']);
+    $this->assertSame('automated check queued', $body['detail_label']);
+    $this->assertSame('In review', $body['review_label']);
+    $this->assertSame('warning', $body['review_modifier']);
   }
 
   /**
@@ -259,6 +263,7 @@ class ReviewStatusEndpointTest extends KernelTestBase {
     $body = $this->json($this->get((int) $repo->id()));
     $this->assertFalse($body['in_flight']);
     $this->assertSame('complete', $body['status']);
+    $this->assertSame('waiting for a reviewer', $body['detail_label']);
   }
 
   /**

@@ -69,8 +69,9 @@ final class RepoStates {
     foreach ($storage->loadMultiple(array_keys($own)) as $nid => $app) {
       $apps[$nid] = [
         'catalog' => AppverseStates::catalog((string) ($app->get('moderation_state')->value ?? 'draft'), $app->isPublished(), $published),
-        // The whole repo is reviewed, so every app is in review with it.
-        'review' => $review === AppverseStates::IN_REVIEW ? $review : $own[$nid],
+        // The whole repo is reviewed, so every app is in review with it, but
+        // one sent back waits on the contributor until they re-submit.
+        'review' => $review === AppverseStates::IN_REVIEW && $own[$nid] !== AppverseStates::CHANGES_REQUESTED ? $review : $own[$nid],
       ];
     }
 
@@ -87,6 +88,24 @@ final class RepoStates {
       'ready_to_publish' => $facts['ready_to_publish'],
       'apps' => $apps,
     ];
+  }
+
+  /**
+   * The words a reviewer sees after the Review value.
+   *
+   * A check that is really running is named whatever the value is, so an
+   * admin's recheck of an accepted repo shows that it started.
+   *
+   * @param array<string, mixed> $states
+   *   What forRepo() returned.
+   * @param string|null $runStatus
+   *   The automated check's stored status.
+   * @param bool $inFlight
+   *   Whether it is running now, see AppverseReviewService::isRunInFlight().
+   */
+  public static function detailLabel(array $states, ?string $runStatus, bool $inFlight): string {
+    $key = $inFlight ? ($runStatus === 'in_progress' ? 'running' : 'queued') : $states['detail'];
+    return AppverseStates::detailLabel($key);
   }
 
   /**

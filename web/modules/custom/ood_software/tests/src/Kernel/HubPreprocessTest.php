@@ -196,8 +196,8 @@ class HubPreprocessTest extends KernelTestBase {
     // No alias yet, so the share route cannot resolve it: hash catalog URL.
     $this->assertSame('/appverse#/repo/' . $repo->id(), $hub['catalog_url']);
     $this->assertSame('published', $hub['moderation_state']);
-    $this->assertSame('success', $hub['status']['modifier']);
-    $this->assertSame('Published', (string) $hub['status']['label']);
+    $this->assertSame('success', $hub['catalog']['modifier']);
+    $this->assertSame('Live', $hub['catalog']['label']);
   }
 
   /**
@@ -223,9 +223,10 @@ class HubPreprocessTest extends KernelTestBase {
 
     $hub = _ood_software_build_hub_row($repo);
     $this->assertSame('/appverse/repo/aliased-repo', $hub['catalog_url']);
-    $row = _ood_software_build_hub_app($app, FALSE, TRUE, 'aliased-repo', TRUE);
+    $states = ['catalog' => 'live', 'review' => 'accepted'];
+    $row = _ood_software_build_hub_app($app, FALSE, TRUE, $states, 'aliased-repo', TRUE);
     $this->assertSame('/appverse/repo/aliased-repo?app=my-app', $row['catalog_url']);
-    $row = _ood_software_build_hub_app($app, FALSE, TRUE, (string) $repo->id(), FALSE);
+    $row = _ood_software_build_hub_app($app, FALSE, TRUE, $states, (string) $repo->id(), FALSE);
     $this->assertSame('/appverse#/repo/' . $repo->id() . '?app=my-app', $row['catalog_url']);
   }
 
@@ -243,19 +244,176 @@ class HubPreprocessTest extends KernelTestBase {
     $this->assertArrayNotHasKey('last_synced', $hub);
   }
 
-  public function testBadgeMappingForEveryState(): void {
+  /**
+   * Each stored state, as the card shows it (D8-3195).
+   */
+  public function testStatesForEveryStoredState(): void {
     $expected = [
-      'published' => ['Published', 'success'],
-      'ready_for_review' => ['Awaiting review', 'warning'],
-      'needs_adjustment' => ['Needs changes', 'error'],
-      'draft' => ['Draft', 'muted'],
-      'archived' => ['Archived', 'muted'],
+      'published' => [['live', 'Live', 'success'], ['not_reviewed', 'Not reviewed', 'muted']],
+      'ready_for_review' => [['not_live', 'Not live', 'muted'], ['in_review', 'In review', 'warning']],
+      'needs_adjustment' => [['not_live', 'Not live', 'muted'], ['changes_requested', 'Changes requested', 'warning']],
+      'draft' => [['not_live', 'Not live', 'muted'], ['not_submitted', 'Not submitted', 'muted']],
+      'declined' => [['not_live', 'Not live', 'muted'], ['declined', 'Declined', 'error']],
+      'archived' => [['archived', 'Archived', 'muted'], ['not_reviewed', 'Not reviewed', 'muted']],
     ];
-    foreach ($expected as $state => [$label, $modifier]) {
-      $badge = _ood_software_hub_badge($state);
-      $this->assertSame($modifier, $badge['modifier'], "modifier for $state");
-      $this->assertSame($label, (string) $badge['label'], "label for $state");
+    foreach ($expected as $state => [$catalog, $review]) {
+      $hub = _ood_software_build_hub_row($this->makeRepo(['title' => $state, 'moderation_state' => $state]));
+      $this->assertSame($catalog, array_values($hub['catalog']), "In catalog for $state");
+      $this->assertSame($review, array_values($hub['review_state']), "Review for $state");
     }
+  }
+
+  /**
+   * Logs in as a contributor and gives them a repo.
+   *
+   * @param array<string, mixed> $values
+   *   Values for makeRepo().
+   */
+  private function ownRepo(array $values = []): NodeInterface {
+    $owner = $this->createUser(['access content'], $this->randomMachineName());
+    \Drupal::currentUser()->setAccount($owner);
+    $repo = $this->makeRepo($values);
+    $repo->setOwnerId($owner->id())->setSyncing(TRUE)->save();
+    return $repo;
+  }
+
+  /**
+   * Logs in as a reviewer.
+   */
+  private function beReviewer(): void {
+    \Drupal::currentUser()->setAccount($this->createUser(['access content', 'administer appverse content'], $this->randomMachineName()));
+  }
+
+  /**
+   * The card as HTML.
+   */
+  private function renderCard(NodeInterface $repo): string {
+    $build = ['#theme' => 'appverse_hub', '#hub' => _ood_software_build_hub_row($repo)];
+    return (string) \Drupal::service('renderer')->renderInIsolation($build);
+  }
+
+  /**
+   * A contributor never learns anything about the automated check.
+   */
+  public function testContributorCardNeverMentionsTheCheck(): void {
+    foreach (['pending', 'in_progress', 'error'] as $status) {
+      $repo = $this->ownRepo(['title' => 'Mine', 'moderation_state' => 'ready_for_review']);
+      foreach (['a', 'b'] as $subpath) {
+        $this->makeApp($repo, ['title' => $subpath, 'subpath' => $subpath, 'moderation_state' => 'ready_for_review']);
+      }
+      $repo->set('field_review_status', $status);
+      $repo->set('field_review_dispatched_at', \Drupal::time()->getCurrentTime());
+      $repo->setSyncing(TRUE)->save();
+
+      $hub = _ood_software_build_hub_row($repo);
+      $this->assertSame('In review', $hub['review_state']['label']);
+      $this->assertSame('', $hub['review_detail']);
+      $html = $this->renderCard($repo);
+      $this->assertStringContainsString('In review', $html);
+      foreach (['queued', 'running', 'failed', 'waiting for a reviewer', 'data-review-step', 'data-review-value'] as $leak) {
+        $this->assertStringNotContainsString($leak, $html, "$leak with a $status check");
+      }
+
+      // The same card for a reviewer does say where the check is.
+      $this->beReviewer();
+      $this->assertStringContainsString([
+        'pending' => 'automated check queued',
+        'in_progress' => 'automated check running',
+        'error' => 'automated check failed',
+      ][$status], $this->renderCard($repo));
+    }
+  }
+
+  /**
+   * An admin's recheck that failed changes nothing for the contributor.
+   */
+  public function testFailedRecheckLeavesALiveCardAlone(): void {
+    $repo = $this->ownRepo();
+    $this->makeApp($repo);
+    Node::create([
+      'type' => 'appverse_review',
+      'title' => 'Review',
+      'status' => 1,
+      'field_arv_repo' => $repo->id(),
+    ])->save();
+    $repo->set('field_review_status', 'error');
+    $repo->set('field_review_dispatched_at', \Drupal::time()->getCurrentTime());
+    $repo->setSyncing(TRUE)->save();
+
+    $hub = _ood_software_build_hub_row($repo);
+    $this->assertSame('Accepted', $hub['review_state']['label']);
+    $this->assertSame('Live in the Appverse catalog.', $hub['progress_sentence']);
+  }
+
+  /**
+   * A reviewer sees a recheck running on a live, accepted repo.
+   */
+  public function testRunningRecheckShowsToAReviewer(): void {
+    $this->beReviewer();
+    $repo = $this->makeRepo();
+    $repo->set('field_review_status', 'in_progress');
+    $repo->set('field_review_dispatched_at', \Drupal::time()->getCurrentTime());
+    $repo->setSyncing(TRUE)->save();
+    $hub = _ood_software_build_hub_row($repo);
+    $this->assertSame('Not reviewed', $hub['review_state']['label']);
+    $this->assertSame('automated check running', $hub['review_detail']);
+  }
+
+  /**
+   * A mixed card says how many apps its value covers.
+   */
+  public function testCardCountsTheAppsItsValueCovers(): void {
+    $repo = $this->makeRepo();
+    $this->makeApp($repo, ['title' => 'a', 'subpath' => 'a']);
+    $this->makeApp($repo, ['title' => 'b', 'subpath' => 'b', 'moderation_state' => 'needs_adjustment']);
+    $hub = _ood_software_build_hub_row($repo);
+    $this->assertSame('Changes requested', $hub['review_state']['label']);
+    $this->assertSame('1 of 2 apps', (string) $hub['review_note']);
+    $this->assertStringContainsString('(1 of 2 apps)', $this->renderCard($repo));
+  }
+
+  /**
+   * An app row says what happened to the app, not only that it is hidden.
+   */
+  public function testAppRowSaysWhatHappenedToTheApp(): void {
+    $repo = $this->makeRepo();
+    $this->makeApp($repo, ['title' => 'a', 'subpath' => 'a']);
+    $this->makeApp($repo, ['title' => 'b', 'subpath' => 'b', 'moderation_state' => 'declined']);
+    $row = array_column(_ood_software_build_hub_row($repo)['apps'], NULL, 'title')['b'];
+    $this->assertSame('Not live', $row['catalog']['label']);
+    $this->assertSame('Declined', $row['review_state']['label']);
+    $this->assertSame('', (string) $row['catalog_hint']);
+  }
+
+  /**
+   * The row still offers the app's edit link and its unpublish action.
+   */
+  public function testAppRowKeepsItsActions(): void {
+    $this->createUser();
+    \Drupal::currentUser()->setAccount($this->createUser(['access content', 'administer appverse content', 'bypass node access'], 'admin2'));
+    $repo = $this->makeRepo();
+    $a = $this->makeApp($repo, ['title' => 'a', 'subpath' => 'a']);
+    $this->makeApp($repo, ['title' => 'b', 'subpath' => 'b']);
+    $html = $this->renderCard($repo);
+    $this->assertStringContainsString('/node/' . $a->id() . '/edit', $html);
+    $this->assertStringContainsString('appverse/app/' . $a->id() . '/unpublish/confirm', $html);
+  }
+
+  /**
+   * A repo unpublished after it was live says who can put it back.
+   */
+  public function testUnpublishedRepoSaysHowToGetItBack(): void {
+    $repo = $this->ownRepo();
+    $this->assertSame('', (string) _ood_software_build_hub_row($repo)['catalog_hint']);
+    // Unpublished without a moderation change, as bulk operations do.
+    \Drupal::database()->update('node_field_data')->fields(['status' => 0])->condition('nid', $repo->id())->execute();
+    \Drupal::entityTypeManager()->getStorage('node')->resetCache();
+    $repo = Node::load($repo->id());
+    $this->assertInstanceOf(NodeInterface::class, $repo);
+    $hub = _ood_software_build_hub_row($repo);
+    $this->assertSame('Not live', $hub['catalog']['label']);
+    $this->assertSame('It was live and has been unpublished. Only an admin can publish it again.', (string) $hub['catalog_hint']);
+    $this->assertStringContainsString('Only an admin can publish it again.', $this->renderCard($repo));
   }
 
   public function testMonorepoAppsArray(): void {

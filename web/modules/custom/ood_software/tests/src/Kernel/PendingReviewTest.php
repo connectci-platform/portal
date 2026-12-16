@@ -408,14 +408,14 @@ class PendingReviewTest extends KernelTestBase {
 
     // Control: no pending revision.
     $hub = _ood_software_build_hub_row($this->fresh($repo));
-    $this->assertSame('Published', (string) $hub['status']['label']);
-    $this->assertFalse($hub['live_update'], 'A plain live repo shows no status badge.');
+    $this->assertSame('Live', $hub['catalog']['label']);
+    $this->assertSame('Not reviewed', $hub['review_state']['label']);
 
     $this->sendPending($repo);
     $hub = _ood_software_build_hub_row($this->fresh($repo));
-    $this->assertSame('Published, review pending', (string) $hub['status']['label']);
-    $this->assertSame('warning', $hub['status']['modifier']);
-    $this->assertTrue($hub['live_update'], 'The card shows the review-pending badge.');
+    $this->assertSame('Live', $hub['catalog']['label']);
+    $this->assertSame('In review', $hub['review_state']['label']);
+    $this->assertSame('warning', $hub['review_state']['modifier']);
     $this->assertTrue($hub['published'], 'The repo is still live.');
     $this->assertNull($hub['actions']['send_for_review'], 'No Send for review/Re-submit while a review is pending.');
     $this->assertNull($hub['actions']['send_for_review_inline']);
@@ -462,9 +462,12 @@ class PendingReviewTest extends KernelTestBase {
     foreach ($hub['apps'] as $row) {
       $byTitle[$row['title']] = $row;
     }
-    $this->assertSame('Published, review pending', (string) $byTitle['a']['status']['label']);
-    $this->assertTrue($byTitle['a']['published']);
-    $this->assertSame('Published', (string) $byTitle['b']['status']['label']);
+    // The whole repo is reviewed, so its other app is in review with it.
+    foreach (['a', 'b'] as $title) {
+      $this->assertSame('Live', $byTitle[$title]['catalog']['label']);
+      $this->assertSame('In review', $byTitle[$title]['review_state']['label']);
+      $this->assertTrue($byTitle[$title]['published']);
+    }
   }
 
   /**
@@ -494,9 +497,9 @@ class PendingReviewTest extends KernelTestBase {
 
     $hub = _ood_software_build_hub_row($this->fresh($repo));
 
-    $this->assertSame($label, (string) $hub['status']['label']);
-    $this->assertSame($modifier, $hub['status']['modifier']);
-    $this->assertTrue($hub['live_update'], 'The card shows the held-back badge.');
+    $this->assertSame('Live', $hub['catalog']['label']);
+    $this->assertSame($label, $hub['review_state']['label']);
+    $this->assertSame($modifier, $hub['review_state']['modifier']);
     $this->assertTrue($hub['published'], 'The repo is still live.');
     $this->assertSame('Please add a LICENSE.', $hub['moderation_comment'], 'The owner sees the reviewer\'s notes.');
     $this->assertNotNull($hub['actions']['send_for_review'], 'The owner can re-submit.');
@@ -514,8 +517,8 @@ class PendingReviewTest extends KernelTestBase {
    */
   public static function heldBackBadges(): array {
     return [
-      'sent back' => ['needs_adjustment', 'Published, changes requested', 'warning'],
-      'declined' => ['declined', 'Published, update declined', 'error'],
+      'sent back' => ['needs_adjustment', 'Changes requested', 'warning'],
+      'declined' => ['declined', 'Declined', 'error'],
     ];
   }
 
@@ -549,9 +552,12 @@ class PendingReviewTest extends KernelTestBase {
     foreach ($hub['apps'] as $row) {
       $byTitle[$row['title']] = $row;
     }
-    $this->assertSame('Published, changes requested', (string) $byTitle['a']['status']['label']);
-    $this->assertSame('Published, update declined', (string) $byTitle['b']['status']['label']);
-    $this->assertSame('Published', (string) $byTitle['c']['status']['label']);
+    $this->assertSame('Changes requested', $byTitle['a']['review_state']['label']);
+    // The repo is still in the queue, so its other apps are reviewed with it;
+    // the one sent back waits on the contributor.
+    $this->assertSame('In review', $byTitle['b']['review_state']['label']);
+    $this->assertSame('In review', $byTitle['c']['review_state']['label']);
+    $this->assertSame(['Live', 'Live', 'Live'], array_column(array_column($hub['apps'], 'catalog'), 'label'));
     $this->assertTrue($byTitle['a']['published']);
   }
 
