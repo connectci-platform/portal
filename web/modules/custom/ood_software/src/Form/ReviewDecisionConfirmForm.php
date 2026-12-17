@@ -172,6 +172,11 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
       ];
     }
     $form = parent::buildForm($form, $form_state);
+    // The review as this page shows it (validateForm()).
+    $form['arv_revision'] = [
+      '#type' => 'hidden',
+      '#default_value' => ReviewPageForm::pageToken($node),
+    ];
     if ($this->previewing) {
       unset($form['actions']['submit']);
       $form['missing'] = $problems === []
@@ -286,6 +291,23 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
 
   public function getCancelUrl() {
     return Url::fromRoute('ood_software.review_page', ['node' => $this->review->id()]);
+  }
+
+  /**
+   * {@inheritdoc}
+   *
+   * Sends only what this page showed: if the review was saved since, the page
+   * loads again with the new decision and email, and nothing is sent.
+   *
+   * @param array<string, mixed> $form
+   */
+  public function validateForm(array &$form, FormStateInterface $form_state): void {
+    if ($this->previewing || $form_state->getValue('arv_revision') === ReviewPageForm::pageToken($this->review)) {
+      return;
+    }
+    $this->messenger()->addWarning($this->t('Nothing was sent: the review changed after you opened this page. Check the email below, then send it.'));
+    $url = Url::fromRoute('ood_software.review_decision', ['node' => $this->review->id()], $this->updating ? ['query' => ['update' => 1]] : []);
+    throw new EnforcedResponseException(new RedirectResponse($url->toString()));
   }
 
   /**

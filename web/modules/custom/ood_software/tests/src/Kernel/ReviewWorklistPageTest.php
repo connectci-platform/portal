@@ -278,9 +278,18 @@ class ReviewWorklistPageTest extends KernelTestBase {
 
   /**
    * Pushes a request for the review page.
+   *
+   * @param \Drupal\node\NodeInterface $review
+   *   The review.
+   * @param string $method
+   *   The HTTP method.
+   * @param string $query
+   *   The query string.
+   * @param array<string, mixed> $input
+   *   The posted input.
    */
-  protected function pushRequest(NodeInterface $review, string $method = 'GET', string $query = ''): void {
-    $request = Request::create('/appverse/review/' . $review->id() . ($query !== '' ? '?' . $query : ''), $method);
+  protected function pushRequest(NodeInterface $review, string $method = 'GET', string $query = '', array $input = []): void {
+    $request = Request::create('/appverse/review/' . $review->id() . ($query !== '' ? '?' . $query : ''), $method, $input);
     $request->setSession($this->session());
     $this->container->get('request_stack')->push($request);
   }
@@ -1059,6 +1068,54 @@ class ReviewWorklistPageTest extends KernelTestBase {
     finally {
       $this->container->get('request_stack')->pop();
     }
+  }
+
+  /**
+   * The decision is sent only as the confirm page showed it.
+   */
+  public function testConfirmPageSendsOnlyWhatItShowed(): void {
+    $review = $this->makeReview(['root' => []]);
+    Paragraph::load($this->verdictPids($review)[0])->set('field_rvv_conclusion', 'request_changes')->save();
+    $review->set('field_arv_contributor_response', 'First version.')->save();
+    $this->setCurrentUser($this->reviewer);
+    $open = function () use ($review): array {
+      $this->pushRequest($review);
+      $form = $this->container->get('form_builder')->getForm(ReviewDecisionConfirmForm::class, Node::load($review->id()));
+      $this->container->get('request_stack')->pop();
+      return [
+        'form_id' => 'ood_software_review_decision_confirm',
+        'form_build_id' => (string) $form['#build_id'],
+        'form_token' => $this->container->get('csrf_token')->get((string) $form['#token']),
+        'arv_revision' => (string) ($form['arv_revision']['#value'] ?? ''),
+        'op' => (string) $form['actions']['submit']['#value'],
+      ];
+    };
+    $send = function (array $input) use ($review): string {
+      $this->pushRequest($review, 'POST', '', $input);
+      $state = new FormState();
+      $state->clearErrors();
+      $state->addBuildInfo('args', [Node::load($review->id())]);
+      try {
+        $this->container->get('form_builder')->buildForm(ReviewDecisionConfirmForm::class, $state);
+      }
+      catch (EnforcedResponseException $e) {
+        $response = $e->getResponse();
+        return $response instanceof RedirectResponse ? $response->getTargetUrl() : '';
+      }
+      finally {
+        $this->container->get('request_stack')->pop();
+      }
+      return '';
+    };
+
+    $input = $open();
+    // Another reviewer saves while the page is open.
+    Node::load($review->id())->set('field_arv_contributor_response', 'Second version.')->setChangedTime(time() + 5)->save();
+    $this->assertStringEndsWith('/appverse/review/' . $review->id() . '/decision', $send($input));
+    $this->assertNull(ReviewDecisionApplier::sent(Node::load($review->id())), 'Nothing was sent.');
+
+    $send($open());
+    $this->assertNotNull(ReviewDecisionApplier::sent(Node::load($review->id())));
   }
 
   /**
