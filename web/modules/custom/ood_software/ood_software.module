@@ -33,6 +33,7 @@ use Drupal\ood_software\Service\AppverseStates;
 use Drupal\ood_software\Service\RepoStates;
 use Drupal\ood_software\Service\AppverseContributors;
 use Drupal\ood_software\Service\DecisionEmail;
+use Drupal\ood_software\Service\ReviewerMatches;
 use Drupal\ood_software\Service\ReviewPageData;
 use League\CommonMark\Environment\Environment;
 use League\CommonMark\Extension\HeadingPermalink\HeadingPermalinkExtension;
@@ -2223,6 +2224,18 @@ function ood_software_mail(string $key, array &$message, array $params): void {
       $message['subject'] = t('[@site] You are assigned to review: @title', ['@site' => $site_name, '@title' => $title]);
       $message['body'][] = t('<p>You are assigned to review "@title".</p>', ['@title' => $title]);
       $message['body'][] = _ood_software_review_link($node);
+      $message['body'][] = t('<p>If you can\'t take this one on, you can turn it down and someone else will be assigned: <a href=":url">:url</a></p>', [
+        ':url' => _ood_software_mail_url(Url::fromRoute('ood_software.repo_turn_down', ['node' => $node->id()])->toString()),
+      ]);
+      break;
+
+    case 'review_turned_down':
+      $message['subject'] = t('[@site] Needs a reviewer: @title', ['@site' => $site_name, '@title' => $title]);
+      $message['body'][] = t('<p>@name turned down the review of "@title", so it has no reviewer now.</p>', [
+        '@name' => (string) ($params['by'] ?? t('The assigned reviewer')),
+        '@title' => $title,
+      ]);
+      $message['body'][] = _ood_software_review_link($node);
       break;
 
     case 'review_update':
@@ -3098,7 +3111,9 @@ function _ood_software_hub_action_form(string $internalPath, string $label, stri
  * A form that posts the chosen uid to the assign route, so it works without
  * JavaScript; js/appverse-hub-assign.js submits it in place instead. Lists
  * "Unassigned", then the current user as "Me" when they are a reviewer, then
- * the other reviewers.
+ * the other reviewers, those whose skills match the repo's software first.
+ * Matching members of the OOD Appverse group follow in a section of their own
+ * (D8-3196).
  *
  * @return array<string, mixed>
  *   A render array.
@@ -3109,26 +3124,35 @@ function _ood_software_hub_assign_picker(NodeInterface $repo): array {
   $assigneeUid = $assignee ? (int) $assignee->id() : NULL;
   $me = (int) \Drupal::currentUser()->id();
   $reviewers = $assignment->reviewers();
+  $matches = \Drupal::service('ood_software.reviewer_matches')->forRepo($repo);
+  // Plain text, since the template escapes it.
+  $label = fn (string $name, ?array $match): string => $match
+    ? $name . ' (' . t('matches:') . ' ' . ReviewerMatches::tagList($match['tags']) . ')'
+    : $name;
   $options = [['value' => '', 'label' => (string) t('Unassigned')]];
   if (isset($reviewers[$me])) {
-    $options[] = ['value' => (string) $me, 'label' => (string) t('Me')];
+    $options[] = ['value' => (string) $me, 'label' => $label((string) t('Me'), $matches['reviewers'][$me] ?? NULL)];
   }
-  foreach ($reviewers as $uid => $name) {
+  // The matches keep their order, and the rest follow by name.
+  foreach (array_keys($matches['reviewers'] + $reviewers) as $uid) {
     if ($uid !== $me) {
-      $options[] = ['value' => (string) $uid, 'label' => $name];
+      $options[] = ['value' => (string) $uid, 'label' => $label($reviewers[$uid], $matches['reviewers'][$uid] ?? NULL)];
     }
+  }
+  $members = [];
+  foreach ($matches['members'] as $uid => $match) {
+    $members[] = ['value' => (string) $uid, 'label' => $label($match['name'], $match)];
   }
   // An assignee who is no longer a reviewer (lost the role, or blocked) still
   // has to show as the selected option: the picker is the card's only record
   // of who is assigned, and choosing Unassigned would otherwise fire no
   // change.
-  if ($assigneeUid !== NULL && !isset($reviewers[$assigneeUid])) {
+  if ($assigneeUid !== NULL && !isset($reviewers[$assigneeUid]) && !isset($matches['members'][$assigneeUid])) {
     $options[] = ['value' => (string) $assigneeUid, 'label' => $assignee->getDisplayName()];
   }
-  foreach ($options as &$option) {
-    $option['selected'] = $option['value'] === (string) ($assigneeUid ?? '');
-  }
-  unset($option);
+  $select = fn (array $option): array => $option + ['selected' => $option['value'] === (string) ($assigneeUid ?? '')];
+  $options = array_map($select, $options);
+  $members = array_map($select, $members);
   $template = implode('', [
     '<form method="post" action="{{ action }}" class="appverse-hub-card__assign" data-hub-assign>',
     '<label class="appverse-hub-card__assign-label" for="appverse-assign-{{ id }}">',
@@ -3137,6 +3161,9 @@ function _ood_software_hub_assign_picker(NodeInterface $repo): array {
     ' data-hub-assign-select>',
     '{% for o in options %}<option value="{{ o.value }}"{% if o.selected %} selected{% endif %}>',
     '{{ o.label }}</option>{% endfor %}',
+    '{% if members %}<optgroup label="{{ "OOD Appverse group, ask first"|t }}">',
+    '{% for o in members %}<option value="{{ o.value }}"{% if o.selected %} selected{% endif %}>',
+    '{{ o.label }}</option>{% endfor %}</optgroup>{% endif %}',
     '</select>',
     '<noscript> <button type="submit" class="appverse-hub-card__action-btn">{{ "Assign"|t }}</button>',
     '</noscript>',
@@ -3149,6 +3176,7 @@ function _ood_software_hub_assign_picker(NodeInterface $repo): array {
       'action' => _ood_software_hub_action_url('appverse/repo/' . $repo->id() . '/assign'),
       'id' => $repo->id(),
       'options' => $options,
+      'members' => $members,
     ],
     // The CSRF token is minted here, so this must not be cached; see
     // _ood_software_hub_action_form().

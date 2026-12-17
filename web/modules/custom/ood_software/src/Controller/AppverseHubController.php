@@ -889,6 +889,16 @@ final class AppverseHubController extends ControllerBase {
   }
 
   /**
+   * Access callback for turning a review down: the repo's assignee alone.
+   */
+  public function assigneeRepoAccess(AccountInterface $account, NodeInterface $node): AccessResultInterface {
+    $assignee = $node->bundle() === 'appverse_repo' ? $this->reviewAssignment->assignee($node) : NULL;
+    return AccessResult::allowedIf($account->isAuthenticated() && $assignee !== NULL && (int) $assignee->id() === (int) $account->id())
+      ->cachePerUser()
+      ->addCacheableDependency($node);
+  }
+
+  /**
    * Where a repo's automated check run stands, as JSON for the page's poller.
    *
    * Reviewers only. With ?check=github the run is first checked against

@@ -585,6 +585,11 @@
           <h2 class="sec">{{ 'Reviewer'|t }}</h2>
           {{ form.assignee }}
         </div>
+      {% elseif is_reviewer and form.turn_down and form.turn_down['#access'] %}
+        <div class="assignee-block">
+          <h2 class="sec">{{ 'Reviewer'|t }}</h2>
+          {{ 'You are the reviewer.'|t }} {{ form.turn_down }}
+        </div>
       {% endif %}
       <div class="decision-row">
         <h2 class="sec">{{ 'Decision'|t }}</h2>
@@ -658,7 +663,7 @@
     </aside>
   </div>
 
-  {{ form|without('page', 'can_edit', 'conclusion', 'level', 'level_note', 'prose', 'maint_level', 'maint_level_note', 'response', 'assessment', 'new_note', 'assignee', 'actions', 'add_finding', 'edit_finding', 'delete_finding', 'override', 'save_finding', 'duplicate') }}
+  {{ form|without('page', 'can_edit', 'conclusion', 'level', 'level_note', 'prose', 'maint_level', 'maint_level_note', 'response', 'assessment', 'new_note', 'assignee', 'turn_down', 'actions', 'add_finding', 'edit_finding', 'delete_finding', 'override', 'save_finding', 'duplicate') }}
 
   {# Which build of the tool and which model wrote this report. It matters
      when a finding looks wrong and someone is working out whether the tool

@@ -6,15 +6,18 @@ namespace Drupal\Tests\ood_software\Kernel;
 
 use Drupal\Core\Access\AccessResultInterface;
 use Drupal\Core\Cache\CacheableDependencyInterface;
+use Drupal\Core\Form\FormState;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\node\Entity\Node;
 use Drupal\node\NodeInterface;
 use Drupal\ood_software\Form\ReviewPageForm;
+use Drupal\ood_software\Form\TurnDownReviewForm;
 use Drupal\ood_software\Service\ReviewAssignment;
 use Drupal\Tests\ood_software\Kernel\Traits\ProdConfigTrait;
 use Drupal\Tests\user\Traits\UserCreationTrait;
 use Drupal\user\Entity\Role;
+use Drupal\user\Entity\User;
 use Drupal\user\UserInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Session\Session;
@@ -324,6 +327,56 @@ class AssignedReviewerAccessTest extends KernelTestBase {
     $form = $this->buildPage($this->alice, $this->review($repo));
     $this->assertFalse($form['assignee']['#access']);
     $this->assertSame((int) $this->alice->id(), (int) Node::load($repo->id())->get('field_repo_assigned_reviewer')->target_id);
+  }
+
+  /**
+   * The assigned reviewer turns a review down, and the PMs hear (D8-3196).
+   *
+   * It unassigns them and nobody else: the page is the assignee's alone.
+   */
+  public function testAssignedReviewerTurnsTheReviewDown(): void {
+    $repo = $this->repo($this->alice);
+    $route = 'ood_software.repo_turn_down';
+    $this->assertTrue($this->routeAllows($route, $repo, $this->alice));
+    foreach ([$this->bob, $this->owner, $this->pm, User::getAnonymousUser()] as $other) {
+      $this->assertFalse($this->routeAllows($route, $repo, $other), $other->getAccountName());
+    }
+    $this->assertFalse($this->routeAllows($route, $this->review($repo), $this->alice), 'repos only');
+
+    $this->setCurrentUser($this->alice);
+    $form_state = (new FormState())->addBuildInfo('args', [$repo]);
+    $form_state->setValues(['op' => 'Turn down', 'confirm' => 1]);
+    $this->container->get('form_builder')->submitForm(TurnDownReviewForm::class, $form_state);
+
+    $this->assertSame([], $form_state->getErrors());
+    $this->container->get('entity_type.manager')->getStorage('node')->resetCache();
+    $repo = Node::load($repo->id());
+    $this->assertNull($this->assignment()->assignee($repo));
+    $this->assertSame('ready_for_review', $repo->get('moderation_state')->value, 'it stays in review');
+    $this->assertFalse($this->routeAllows($route, $repo, $this->alice));
+
+    $mails = $this->container->get('state')->get('system.test_mail_collector', []);
+    $this->assertSame([['pm@example.com', 'ood_software_review_turned_down']], array_map(fn (array $mail): array => [$mail['to'], $mail['id']], $mails));
+    $this->assertStringContainsString('alice', $mails[0]['body']);
+  }
+
+  /**
+   * The review page offers it to an assigned reviewer who is not a PM.
+   *
+   * A PM has the Reviewer box, which shows whose skills match instead.
+   */
+  public function testReviewPageOffersTurningDown(): void {
+    $repo = $this->repo($this->alice);
+    $review = $this->review($repo);
+    $form = $this->buildPage($this->alice, $review);
+    $this->assertTrue($form['turn_down']['#access']);
+    $html = (string) $this->container->get('renderer')->renderInIsolation($form);
+    $this->assertSame(1, substr_count($html, '/appverse/repo/' . $repo->id() . '/turn-down'));
+    $this->assertStringContainsString('Turn down this review', $html);
+
+    $form = $this->buildPage($this->pm, $review);
+    $this->assertFalse($form['turn_down']['#access']);
+    $this->assertStringNotContainsString('/turn-down', (string) $this->container->get('renderer')->renderInIsolation($form));
   }
 
   /**

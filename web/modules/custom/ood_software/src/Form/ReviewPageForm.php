@@ -33,6 +33,7 @@ use Drupal\ood_software\Service\FindingOverride;
 use Drupal\ood_software\Service\RepoMemberApps;
 use Drupal\ood_software\Service\RepoProgress;
 use Drupal\ood_software\Service\ReviewAssignment;
+use Drupal\ood_software\Service\ReviewerMatches;
 use Drupal\ood_software\Service\ReviewDecision;
 use Drupal\ood_software\Service\ReviewDecisionApplier;
 use Drupal\ood_software\Service\ReviewSaver;
@@ -153,6 +154,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     protected DateFormatterInterface $dateFormatter,
     protected RepoProgress $repoProgress,
     protected ReviewAssignment $reviewAssignment,
+    protected ReviewerMatches $reviewerMatches,
     protected AppverseReviewService $reviews,
     protected ClassResolverInterface $classResolver,
     protected ReviewDecisionApplier $applier,
@@ -169,6 +171,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       $container->get('date.formatter'),
       $container->get('ood_software.repo_progress'),
       $container->get('ood_software.review_assignment'),
+      $container->get('ood_software.reviewer_matches'),
       $container->get('ood_software.review_dispatcher'),
       $container->get('class_resolver'),
       $container->get('ood_software.review_decision_applier'),
@@ -373,7 +376,22 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
         '#title_display' => 'invisible',
         '#placeholder' => $this->t('Unassigned'),
         '#default_value' => $assignee,
+        // Whose skills match the software (D8-3196). The box finds anyone, so
+        // the names go under it rather than limiting what it offers.
+        '#description' => $this->reviewAssignment->canAssign($this->currentUser)
+          ? Markup::create(implode('<br>', $this->reviewerMatches->summary($repo)))
+          : NULL,
+        // People change their skills without touching the repo.
+        '#cache' => ['tags' => ['flagging_list']],
         '#access' => $this->reviewAssignment->canAssign($this->currentUser),
+      ];
+      // A reviewer who is not a PM has no such box, so this is their way out.
+      $form['turn_down'] = [
+        '#type' => 'link',
+        '#title' => $this->t('Turn down this review'),
+        '#url' => Url::fromRoute('ood_software.repo_turn_down', ['node' => $repo->id()]),
+        '#access' => !$this->reviewAssignment->canAssign($this->currentUser)
+          && $assignee !== NULL && (int) $assignee->id() === (int) $this->currentUser->id(),
       ];
     }
 

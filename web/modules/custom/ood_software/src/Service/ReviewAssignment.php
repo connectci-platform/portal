@@ -22,7 +22,8 @@ use Drupal\user\UserInterface;
  *
  * A review is worked by anyone with the "administer appverse content"
  * permission, or by the repo's assigned reviewer (canReview()). Only users
- * with the permission can change the assignee (canAssign()).
+ * with the permission can change the assignee (canAssign()), except that the
+ * assignee can turn the review down (TurnDownReviewForm, D8-3196).
  */
 final class ReviewAssignment {
 
@@ -143,8 +144,22 @@ final class ReviewAssignment {
     foreach ($storage->loadMultiple($uids) as $user) {
       $names[(int) $user->id()] = $user->getDisplayName();
     }
-    // Two reviewers can share a display name; the user id tells them apart
-    // (the account name can be an email address).
+    return $this->reviewersCache = self::listNames($names);
+  }
+
+  /**
+   * Names for a list of people to pick from, sorted.
+   *
+   * Two people can share a display name; the user id tells them apart (the
+   * account name can be an email address).
+   *
+   * @param array<int, string> $names
+   *   Display names by user id.
+   *
+   * @return array<int, string>
+   *   The names to show, by user id.
+   */
+  public static function listNames(array $names): array {
     $counts = array_count_values($names);
     foreach ($names as $uid => $name) {
       if ($counts[$name] > 1) {
@@ -152,7 +167,7 @@ final class ReviewAssignment {
       }
     }
     natcasesort($names);
-    return $this->reviewersCache = $names;
+    return $names;
   }
 
   /**
@@ -187,9 +202,6 @@ final class ReviewAssignment {
       $revisions[] = $storage->loadRevision($latest);
     }
     foreach (array_filter($revisions) as $revision) {
-      if (!$revision instanceof NodeInterface) {
-        continue;
-      }
       $revision->set(self::FIELD, $uid);
       $revision->setSyncing(TRUE);
       $revision->setNewRevision(FALSE);

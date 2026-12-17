@@ -106,6 +106,10 @@ services:
   ood_software.review_assignment:
     class: Drupal\ood_software\Service\ReviewAssignment
     arguments: ['@entity_type.manager', '@current_user', '@logger.factory', '@ood_software.repo_notifier']
+  # Whose skills match a repo's software tags (D8-3196).
+  ood_software.reviewer_matches:
+    class: Drupal\ood_software\Service\ReviewerMatches
+    arguments: ['@entity_type.manager', '@database', '@ood_software.review_assignment']
   # A repo's progress line facts, for the hub card and the review page
   # (appverse-planning#31).
   ood_software.repo_progress:

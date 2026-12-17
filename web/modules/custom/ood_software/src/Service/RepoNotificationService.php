@@ -163,6 +163,17 @@ class RepoNotificationService {
   }
 
   /**
+   * The assigned reviewer turned the review down, so nobody has it (D8-3196).
+   *
+   * Goes to the reviewers who hear about new submissions, since the repo is
+   * waiting for one of them again.
+   */
+  public function notifyTurnedDown(NodeInterface $repo, AccountInterface $by): void {
+    $others = array_filter($this->admins(TRUE), fn (UserInterface $user): bool => (int) $user->id() !== (int) $by->id());
+    $this->sendToUsers($others, 'review_turned_down', $repo, ['by' => $by->getDisplayName()]);
+  }
+
+  /**
    * A release started a re-review of a live repo.
    */
   public function notifyUpdateSubmitted(NodeInterface $repo, string $tag): void {
@@ -233,7 +244,7 @@ class RepoNotificationService {
       ->condition('status', 1)
       ->condition('roles', self::SITE_DEVELOPER_ROLE)
       ->execute();
-    return array_values(array_filter($storage->loadMultiple($uids), fn ($user) => $user instanceof UserInterface));
+    return array_values($storage->loadMultiple($uids));
   }
 
   /**
@@ -322,7 +333,7 @@ class RepoNotificationService {
       ->execute();
     $users = [];
     foreach ($this->entityTypeManager->getStorage('user')->loadMultiple($uids) as $user) {
-      if ($user instanceof UserInterface && !($optional && $this->optedOut($user))) {
+      if (!($optional && $this->optedOut($user))) {
         $users[] = $user;
       }
     }

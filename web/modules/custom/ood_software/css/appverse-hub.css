@@ -673,6 +673,12 @@ header:has(> .appverse-hub-add-repo) {
   .appverse-hub-card__cell--actions .appverse-hub-card__assign {
     justify-content: flex-start;
   }
+  /* Its longest option names a person's matching skills (D8-3196), so its own
+     width must not set the card's. */
+  .appverse-hub-card__cell--actions .appverse-hub-card__assign-select {
+    flex: 1 1 10rem;
+    width: 0;
+  }
   .appverse-hub-card__cell--actions .appverse-hub-card__assign-select {
     flex: 1 1 10rem;
   }

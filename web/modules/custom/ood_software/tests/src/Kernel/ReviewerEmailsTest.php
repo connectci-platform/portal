@@ -285,6 +285,31 @@ class ReviewerEmailsTest extends KernelTestBase {
   }
 
   /**
+   * The assignment email says how to turn the review down (D8-3196).
+   */
+  public function testAssignmentEmailSaysHowToTurnItDown(): void {
+    $repo = $this->makeRepo('ready_for_review');
+    $body = $this->renderedBody('review_assigned', $repo);
+    $this->assertStringContainsString('<a href="/appverse/repo/' . $repo->id() . '/turn-down">', $body);
+    $this->assertStringContainsString('turn it down', $body);
+  }
+
+  /**
+   * Turning a review down tells the reviewers who take new submissions.
+   *
+   * Not whoever turned it down, nor a reviewer who opted out.
+   */
+  public function testTurnedDownGoesToReviewers(): void {
+    $repo = $this->makeRepo('ready_for_review');
+    $this->notifier()->notifyTurnedDown($repo, $this->developer);
+    $this->assertSame(['alice@example.com'], $this->recipients('review_turned_down'));
+    $this->assertStringContainsString('dev turned down', $this->getMails()[0]['body']);
+
+    $this->notifier()->notifyTurnedDown($repo, $this->alice);
+    $this->assertSame(['alice@example.com'], $this->recipients('review_turned_down'));
+  }
+
+  /**
    * The emails that link to the repo's review.
    *
    * The run-ready email links to the review it names when it has one, and
@@ -296,6 +321,7 @@ class ReviewerEmailsTest extends KernelTestBase {
     'review_run_ready',
     'review_run_failed',
     'review_assigned',
+    'review_turned_down',
     'review_update',
   ];
 
