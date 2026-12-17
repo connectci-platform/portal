@@ -134,9 +134,13 @@
           }
           // A report on a live repo moves it to In review when it arrives.
           const value = card.querySelector('[data-review-value]');
-          if (value && data.review_label) {
-            value.textContent = data.review_label;
-            value.className = 'badge badge-' + data.review_modifier;
+          if (value && Array.isArray(data.review_badges)) {
+            value.replaceChildren(...data.review_badges.map((item) => {
+              const badge = document.createElement('span');
+              badge.className = 'badge badge-' + item.modifier;
+              badge.textContent = item.label;
+              return badge;
+            }));
           }
           const link = card.querySelector('[data-review-link]');
           if (link && data.review_url) {

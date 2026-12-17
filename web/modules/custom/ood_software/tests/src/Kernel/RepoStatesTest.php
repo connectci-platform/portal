@@ -209,6 +209,16 @@ class RepoStatesTest extends KernelTestBase {
   }
 
   /**
+   * The words on the card's badges.
+   *
+   * @return string[]
+   *   The labels, in order.
+   */
+  private function badges(NodeInterface $repo, string $kind): array {
+    return array_column(RepoStates::badges($this->states($repo), $kind), 'label');
+  }
+
+  /**
    * Asserts the repo's main values in one go.
    */
   private function assertStates(string $catalog, string $review, ?string $detail, NodeInterface $repo): void {
@@ -252,12 +262,13 @@ class RepoStatesTest extends KernelTestBase {
   /**
    * Two apps, two decisions.
    */
-  public function testMixedDecisionsNameOneAndCount(): void {
+  public function testMixedDecisionsCountEach(): void {
     [$repo, $apps] = $this->repo('published', ['published', 'needs_adjustment']);
     $this->review($repo, $apps, ['accept', 'request_changes'], ['moderation_state' => 'published']);
     $this->assertStates('live', 'changes_requested', NULL, $repo);
     $states = $this->states($repo);
-    $this->assertSame([1, 2], [$states['count'], $states['total']]);
+    $this->assertSame(['1 not live', '1 live'], $this->badges($repo, 'catalog'));
+    $this->assertSame(['1 changes requested', '1 accepted'], $this->badges($repo, 'review'));
     $this->assertSame([
       ['catalog' => 'live', 'review' => 'accepted'],
       ['catalog' => 'not_live', 'review' => 'changes_requested'],
@@ -271,16 +282,51 @@ class RepoStatesTest extends KernelTestBase {
     [$repo, $apps] = $this->repo('published', ['published', 'needs_adjustment', 'declined']);
     $this->review($repo, $apps, ['accept', 'request_changes', 'reject'], ['moderation_state' => 'published']);
     $this->assertStates('live', 'changes_requested', NULL, $repo);
-    $this->assertSame([1, 3], [$this->states($repo)['count'], $this->states($repo)['total']]);
+    $this->assertSame(['1 changes requested', '1 declined', '1 accepted'], $this->badges($repo, 'review'));
   }
 
   /**
-   * Apps that all went the same way need no count.
+   * Apps that all went the same way are counted together.
    */
-  public function testSameDecisionsHaveNoCount(): void {
+  public function testSameDecisionsAreCountedTogether(): void {
     [$repo, $apps] = $this->repo('published', ['published', 'published']);
     $this->review($repo, $apps, ['accept', 'accept'], ['moderation_state' => 'published']);
-    $this->assertSame([0, 0], [$this->states($repo)['count'], $this->states($repo)['total']]);
+    $this->assertSame(['All 2 live'], $this->badges($repo, 'catalog'));
+    $this->assertSame(['All 2 accepted'], $this->badges($repo, 'review'));
+  }
+
+  /**
+   * A repo of one app, or none, has nothing to count.
+   */
+  public function testOneAppIsNotCounted(): void {
+    foreach ([[], ['published']] as $apps) {
+      [$repo] = $this->repo('published', $apps);
+      $this->assertSame(['Live'], $this->badges($repo, 'catalog'));
+      $this->assertSame(['Not reviewed'], $this->badges($repo, 'review'));
+    }
+  }
+
+  /**
+   * A value only the repo has is not hidden behind its apps' own.
+   */
+  public function testValueNoAppHasIsStillShown(): void {
+    [$repo] = $this->repo('published', ['published', 'published']);
+    $this->move($repo, 'needs_adjustment');
+    $this->assertSame(['Changes requested'], $this->badges($repo, 'review'));
+    $this->assertSame(['All 2 live'], $this->badges($repo, 'catalog'));
+
+    [$archived] = $this->repo('archived', ['published', 'published']);
+    $this->assertSame(['Archived'], $this->badges($archived, 'catalog'));
+  }
+
+  /**
+   * A live repo none of whose apps is live does not say Live.
+   */
+  public function testLiveRepoWithNoLiveApps(): void {
+    [$repo] = $this->repo('published', ['draft', 'draft']);
+    $this->assertSame(['All 2 not live'], $this->badges($repo, 'catalog'));
+    $this->assertSame([(int) $repo->id()], $this->service()->idsWithCatalog(['not_live']));
+    $this->assertSame([], $this->service()->idsWithCatalog(['live']));
   }
 
   /**
@@ -461,7 +507,7 @@ class RepoStatesTest extends KernelTestBase {
     $this->review($repo, $apps, ['accept', 'accept'], ['moderation_state' => 'published']);
     $this->move($apps[0], 'needs_adjustment');
     $this->assertStates('live', 'changes_requested', NULL, $repo);
-    $this->assertSame([1, 2], [$this->states($repo)['count'], $this->states($repo)['total']]);
+    $this->assertSame(['1 changes requested', '1 accepted'], $this->badges($repo, 'review'));
   }
 
   /**
@@ -525,7 +571,7 @@ class RepoStatesTest extends KernelTestBase {
     [$repo, $apps] = $this->repo('published', ['published'], ['field_review_status' => 'complete']);
     $review = $this->review($repo, $apps, NULL);
     $this->assertSame([(int) $repo->id()], $this->service()->idsWithReview(['in_review']));
-    $this->assertNotFalse(\Drupal::cache()->get('ood_software:repo_review_values'));
+    $this->assertNotFalse(\Drupal::cache()->get('ood_software:repo_shown_values'));
 
     $verdict = $review->get('field_arv_verdicts')->referencedEntities()[0];
     $review->set('field_arv_decision_sent_at', self::START + 60);

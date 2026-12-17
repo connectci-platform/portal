@@ -3,19 +3,46 @@
 namespace Drupal\ood_software\Plugin\views\filter;
 
 use Drupal\ood_software\Service\AppverseStates;
+use Drupal\ood_software\Service\RepoStates;
 use Drupal\views\Attribute\ViewsFilter;
 use Drupal\views\Plugin\views\filter\InOperator;
+use Symfony\Component\DependencyInjection\ContainerInterface;
 
 /**
  * The hub's "In catalog" filter: can the public find the repo (D8-3195)?
  *
- * The same rule as AppverseStates::catalog(), on the default revision, so a
- * live repo whose update was sent back is still Live.
+ * A repo is listed under each value its card shows, so a monorepo with one app
+ * out of the catalog is under both Live and Not live. RepoStates answers for
+ * the card and the filter, on the default revision: a live repo whose update
+ * was sent back is still Live.
  *
  * @ingroup views_filter_handlers
  */
 #[ViewsFilter('ood_software_catalog_state')]
 class CatalogState extends InOperator {
+
+  /**
+   * Works out the In catalog values each repo shows.
+   */
+  protected RepoStates $repoStates;
+
+  /**
+   * {@inheritdoc}
+   *
+   * @param \Symfony\Component\DependencyInjection\ContainerInterface $container
+   *   The service container.
+   * @param array<string, mixed> $configuration
+   *   The plugin configuration.
+   * @param string $plugin_id
+   *   The plugin id.
+   * @param mixed $plugin_definition
+   *   The plugin definition.
+   */
+  public static function create(ContainerInterface $container, array $configuration, $plugin_id, $plugin_definition): static {
+    $instance = parent::create($container, $configuration, $plugin_id, $plugin_definition);
+    $instance->repoStates = $container->get('ood_software.repo_states');
+    return $instance;
+  }
 
   /**
    * {@inheritdoc}
@@ -42,24 +69,10 @@ class CatalogState extends InOperator {
     $this->ensureMyTable();
     /** @var \Drupal\views\Plugin\views\query\Sql $query */
     $query = $this->query;
-    $connection = $query->getConnection();
-    $base = $this->tableAlias;
-
-    $archived = $connection->select('content_moderation_state_field_revision', 'ood_cat_state');
-    $archived->addExpression('1');
-    $archived->where("ood_cat_state.content_entity_id = $base.nid AND ood_cat_state.content_entity_revision_id = $base.vid")
-      ->condition('ood_cat_state.content_entity_type_id', 'node')
-      ->condition('ood_cat_state.moderation_state', 'archived');
-
-    $any = $connection->condition('OR');
-    foreach ($selected as $value) {
-      match ($value) {
-        AppverseStates::ARCHIVED => $any->exists(clone $archived),
-        default => $any->condition($connection->condition('AND')
-          ->condition("$base.status", $value === AppverseStates::LIVE ? 1 : 0)
-          ->notExists(clone $archived)),
-      };
-    }
+    $any = $query->getConnection()->condition('OR');
+    $ids = $this->repoStates->idsWithCatalog($selected);
+    // An empty IN () is an error, and no condition would list everything.
+    $ids === [] ? $any->where('1 = 0') : $any->condition("$this->tableAlias.nid", $ids, 'IN');
     $query->addWhere($this->options['group'], $any);
   }
 

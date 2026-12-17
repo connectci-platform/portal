@@ -48,7 +48,7 @@ describe('Appverse states on Manage Repos (D8-3195)', () => {
   it('shows In catalog and Review on every card', () => {
     cy.visit(`${MANAGE}&moderation_state=All`);
     cy.get('.appverse-hub-card').should('have.length', 5).each(($card) => {
-      cy.wrap($card).find('.appverse-hub-card__states').should('contain.text', 'In catalog:').and('contain.text', 'Review:');
+      cy.wrap($card).find('.appverse-hub-card__states').should('contain.text', 'In catalog').and('contain.text', 'Review');
       cy.wrap($card).find('.appverse-hub-card__states .badge').should('have.length', 2);
     });
     cardStates(nids.live).should('contain.text', 'Live');
@@ -94,8 +94,8 @@ describe('Appverse states on Manage Repos (D8-3195)', () => {
   it('fits a phone', () => {
     cy.viewport(390, 844);
     cy.visit(`${MANAGE}&moderation_state=All`);
-    cardStates(nids.mixed).contains('In catalog:').scrollIntoView().should('be.visible');
-    cardStates(nids.mixed).contains('Review:').should('be.visible');
+    cardStates(nids.mixed).contains('In catalog').scrollIntoView().should('be.visible');
+    cardStates(nids.mixed).contains('Review').should('be.visible');
     cy.document().then((doc) => {
       expect(doc.documentElement.scrollWidth).to.be.at.most(doc.documentElement.clientWidth);
     });

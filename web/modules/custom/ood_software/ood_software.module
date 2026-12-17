@@ -3289,6 +3289,10 @@ function _ood_software_build_hub_row(\Drupal\node\NodeInterface $repo): array {
     foreach ($memberApps as $app) {
       $apps[] = _ood_software_build_hub_app($app, $isInferred, $repo->isPublished(), $states['apps'][(int) $app->id()] ?? $noStates, (string) $repoSlug, $repoHasAlias);
     }
+    // The apps that need work first, as the card counts them; then by title.
+    $order = array_flip(AppverseStates::CARD_ORDER);
+    usort($apps, static fn (array $a, array $b): int =>
+      [$order[$a['review_state']['key']], $order[$a['catalog']['key']]] <=> [$order[$b['review_state']['key']], $order[$b['catalog']['key']]]);
   }
 
   // A single-app repo has no apps table to host a Tags column, so surface the
@@ -3362,15 +3366,8 @@ function _ood_software_build_hub_row(\Drupal\node\NodeInterface $repo): array {
 
   $review = _ood_software_hub_review_info($repo);
 
-  // What the Review value leaves out: how many apps it covers when they were
-  // decided differently, and the round from the second one on.
-  $reviewNote = [];
-  if ($states['count']) {
-    $reviewNote[] = (string) t('@count of @total apps', ['@count' => $states['count'], '@total' => $states['total']]);
-  }
-  if ($states['round'] > 1) {
-    $reviewNote[] = (string) t('round @round', ['@round' => $states['round']]);
-  }
+  // Apps listed before repos existed are older than the repo made for them.
+  $added = min([(int) $repo->getCreatedTime(), ...array_map(static fn (\Drupal\node\NodeInterface $app): int => (int) $app->getCreatedTime(), array_values($memberApps))]);
 
   // The progress line (appverse-planning#31) replaces the editorial, run and
   // recommendation badges: reviewers get five steps with their labels;
@@ -3432,21 +3429,20 @@ function _ood_software_build_hub_row(\Drupal\node\NodeInterface $repo): array {
     'moderation_state' => $moderationState,
     // The two states every card shows (D8-3195): whether the public can find
     // the repo, and where its review stands.
-    'catalog' => _ood_software_hub_state($states['catalog'], AppverseStates::catalogLabel($states['catalog'])),
+    'catalog' => RepoStates::badges($states, 'catalog'),
     'catalog_hint' => !$repo->isPublished() && $moderationState === 'published'
       ? t('It was live and has been unpublished. Only an admin can publish it again.')
       : '',
-    'review_state' => _ood_software_hub_state($states['review'], AppverseStates::reviewLabel($states['review'])),
-    'review_note' => implode(', ', $reviewNote),
+    'review_state' => RepoStates::badges($states, 'review'),
+    // The round, from the second one on.
+    'review_note' => $states['round'] > 1 ? (string) t('round @round', ['@round' => $states['round']]) : '',
     // Reviewers only: it names the automated check, which contributors are
     // never shown.
     'review_detail' => $isAdmin ? RepoStates::detailLabel($states, $repo->hasField('field_review_status') ? $repo->get('field_review_status')->value : NULL, $review['in_flight']) : '',
     'has_validation_issues' => in_array($validationSt, ['degraded', 'stale_invalid'], TRUE),
     'validation_st' => $validationSt,
-    // The card shows when the repo was submitted (node created time) rather
-    // than the former last-sync timestamp, which is now surfaced only via
-    // the exposed "Last synced" views filter.
-    'submitted' => \Drupal::service('date.formatter')->format($repo->getCreatedTime(), 'custom', 'M j, Y g:i A'),
+    // When it first came to the Appverse. Re-submitting does not change it.
+    'added' => \Drupal::service('date.formatter')->format($added, 'custom', 'M j, Y'),
     'moderation_comment' => $moderationComment,
     'edit_url' => $editUrl,
     'owner' => $owner,

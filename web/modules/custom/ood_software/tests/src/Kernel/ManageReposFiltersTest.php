@@ -833,6 +833,26 @@ class ManageReposFiltersTest extends KernelTestBase {
   }
 
   /**
+   * A monorepo with one app out of the catalog is listed as both.
+   */
+  public function testCatalogListsAMixedMonorepoUnderBoth(): void {
+    $repo = $this->makeRepo('Mixed', 'published');
+    foreach (['published', 'needs_adjustment'] as $i => $state) {
+      $app = Node::create([
+        'type' => 'appverse_app',
+        'title' => "App $i",
+        'field_appverse_repo' => $repo->id(),
+        'moderation_state' => $state,
+      ]);
+      $app->setSyncing(TRUE);
+      $app->save();
+    }
+    foreach (['live' => [(int) $repo->id()], 'not_live' => [(int) $repo->id()], 'archived' => []] as $value => $nids) {
+      $this->assertSame($nids, $this->runPageAdmin(['moderation_state' => 'All', 'catalog' => $value]), $value);
+    }
+  }
+
+  /**
    * A live repo whose update was sent back is told from a new one sent back.
    */
   public function testCatalogAndReviewCombine(): void {

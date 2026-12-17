@@ -339,14 +339,14 @@ class PendingReviewTest extends KernelTestBase {
 
     // Control: no pending revision.
     $hub = _ood_software_build_hub_row($this->fresh($repo));
-    $this->assertSame('Live', $hub['catalog']['label']);
-    $this->assertSame('Not reviewed', $hub['review_state']['label']);
+    $this->assertSame('Live', $hub['catalog'][0]['label']);
+    $this->assertSame('Not reviewed', $hub['review_state'][0]['label']);
 
     $this->sendPending($repo);
     $hub = _ood_software_build_hub_row($this->fresh($repo));
-    $this->assertSame('Live', $hub['catalog']['label']);
-    $this->assertSame('In review', $hub['review_state']['label']);
-    $this->assertSame('warning', $hub['review_state']['modifier']);
+    $this->assertSame('Live', $hub['catalog'][0]['label']);
+    $this->assertSame('In review', $hub['review_state'][0]['label']);
+    $this->assertSame('warning', $hub['review_state'][0]['modifier']);
     $this->assertTrue($hub['published'], 'The repo is still live.');
     $this->assertNull($hub['actions']['send_for_review'], 'No Send for review/Re-submit while a review is pending.');
     $this->assertNull($hub['actions']['send_for_review_inline']);
@@ -428,9 +428,9 @@ class PendingReviewTest extends KernelTestBase {
 
     $hub = _ood_software_build_hub_row($this->fresh($repo));
 
-    $this->assertSame('Live', $hub['catalog']['label']);
-    $this->assertSame($label, $hub['review_state']['label']);
-    $this->assertSame($modifier, $hub['review_state']['modifier']);
+    $this->assertSame('Live', $hub['catalog'][0]['label']);
+    $this->assertSame($label, $hub['review_state'][0]['label']);
+    $this->assertSame($modifier, $hub['review_state'][0]['modifier']);
     $this->assertTrue($hub['published'], 'The repo is still live.');
     $this->assertSame('Please add a LICENSE.', $hub['moderation_comment'], 'The owner sees the reviewer\'s notes.');
     $this->assertNotNull($hub['actions']['send_for_review'], 'The owner can re-submit.');
