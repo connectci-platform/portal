@@ -150,10 +150,11 @@
 
 {# A check that is not a finding: a gate, a catalog check, or a passed row.
    Its result as a label, then what it is. No controls. #}
-{% macro check_row(row, can_edit) %}
+{% macro check_row(row, can_edit, no_rules) %}
   {% set result = row.result ?? (row.value ?? '')|upper|replace({'_': ' '}) %}
-  <div class="frow">
-    <div class="rule">{{ row.rule ?? '' }}</div>
+  {# No column for rule ids in a group where no row has one. #}
+  <div class="frow{{ no_rules ? ' frow--no-rule' }}">
+    {% if not no_rules %}<div class="rule">{{ row.rule ?? '' }}</div>{% endif %}
     <div>
       <div class="sum">
         <span class="result-pill result-pill--{{ result|lower|replace({' ': '-', '/': ''}) }}">{{ result }}</span>
@@ -506,18 +507,22 @@
           {{ m.section_anchors(list, null) }}
           {% if list.passed is not empty %}
             <details class="checked-rows" id="fold-{{ list.key }}-passed">
-              <summary>{{ 'Passed checks'|t }}</summary>
+              {# A fold per section when there are several; the repo's list
+                 often has one, which then needs no second fold. #}
+              {% set single = list.passed|length == 1 %}
+              <summary>{{ 'Passed checks'|t }}{% if single %} ({{ list.passed|first.line }}){% endif %}</summary>
               {% for entry in list.passed %}
-                <details class="arv-passed">
-                  <summary>{{ entry.line }}</summary>
+                {% if not single %}<details class="arv-passed">
+                  <summary>{{ entry.line }}</summary>{% endif %}
+                  {% set no_rules = entry.rows|filter(r => r.rule ?? '') is empty %}
                   {% for row in entry.rows %}
                     {% if row.gate ?? null %}
                       {{ m.finding_row(row, form, can_edit, null, page.conclusion_labels) }}
                     {% else %}
-                      {{ m.check_row(row, can_edit) }}
+                      {{ m.check_row(row, can_edit, no_rules) }}
                     {% endif %}
                   {% endfor %}
-                </details>
+                {% if not single %}</details>{% endif %}
               {% endfor %}
             </details>
           {% endif %}

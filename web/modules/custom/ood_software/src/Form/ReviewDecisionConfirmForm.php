@@ -161,15 +161,17 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
     }
     // What sending moves, one line per thing that moves. An update says where
     // each ends up from where it is now; a send says what the decision causes.
-    // Both were a run-together paragraph of "Catalog: ... Review: ..." clauses
-    // on the send path (appverse-planning#53).
-    $moves = $this->updating ? $this->updateMoves($node) : $this->sendMoves($node);
+    // Listed rather than run together (appverse-planning#53).
+    $moves = $this->updating ? $this->updateMoves($node) : array_map('strval', $this->consequences($node));
     if ($moves !== []) {
       $form['moves'] = [
         '#theme' => 'item_list',
         '#items' => $moves,
         '#weight' => -15,
       ];
+      if (!$this->updating) {
+        $form['moves']['#title'] = $this->t('When you send this');
+      }
     }
     $form = parent::buildForm($form, $form_state);
     // The review as this page shows it (validateForm()).
@@ -180,7 +182,7 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
     if ($this->previewing) {
       unset($form['actions']['submit']);
       $form['missing'] = $problems === []
-        ? ['#markup' => '<p>' . $this->t('Nothing is missing. Send it from the review when you are ready.') . '</p>']
+        ? ['#markup' => '<p>' . $this->t('This is a preview, and nothing has been sent. The decision is ready: go back to the review to send it.') . '</p>']
         : [
           '#theme' => 'item_list',
           '#title' => $this->t('Before you can send:'),
@@ -189,10 +191,8 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
         ];
       $form['missing']['#weight'] = -30;
     }
-    // What sending causes reads before the email, not after it. On a send the
-    // moves are listed first (-15) and this closing sentence follows them; on
-    // an update the description introduces the list, so it leads.
-    $form['description']['#weight'] = $this->updating ? -20 : -14;
+    // An update's description introduces the list of moves, so it leads.
+    $form['description']['#weight'] = -20;
     if (isset($form['actions']['submit'])) {
       $form['actions']['submit']['#attributes']['class'] = ['btn', 'primary'];
     }
@@ -244,19 +244,6 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
   }
 
   /**
-   * What sending moves, one line each: the catalog, the review, and anything
-   * a mixed decision leaves out. The sentence about what the contributor can
-   * do is not a move, so it stays in the description under them.
-   *
-   * @return array<int, string>
-   */
-  protected function sendMoves(NodeInterface $review): array {
-    $sentences = $this->consequences($review);
-    array_pop($sentences);
-    return array_map('strval', $sentences);
-  }
-
-  /**
    * @return array<int, \Drupal\Core\StringTranslation\TranslatableMarkup>
    */
   protected function consequences(NodeInterface $review): array {
@@ -272,9 +259,8 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
     if ($this->updating) {
       return $this->t('This replaces the decision sent earlier, which stays on record, and moves the repo and the review to match.');
     }
-    // The moves are listed above; this is the one sentence that is not one.
-    $sentences = $this->consequences($this->review);
-    return end($sentences) ?: '';
+    // The list of what sending does says it all.
+    return new TranslatableMarkup('');
   }
 
   public function getConfirmText() {

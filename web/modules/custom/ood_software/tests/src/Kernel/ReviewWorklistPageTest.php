@@ -1008,7 +1008,8 @@ class ReviewWorklistPageTest extends KernelTestBase {
     // With everything done, the preview says so and still cannot send.
     Paragraph::load($pid)->set('field_rvv_duplicate', 'none')->save();
     $html = $this->decisionPage($review, 'preview=1');
-    $this->assertStringContainsString('Nothing is missing.', $html);
+    $this->assertStringContainsString('This is a preview, and nothing has been sent.', $html);
+    $this->assertStringContainsString('When you send this', $html);
     $this->assertStringNotContainsString('type="submit"', $html);
     $this->assertStringContainsString('type="submit"', (string) $this->decisionPage($review));
   }
@@ -1542,6 +1543,10 @@ class ReviewWorklistPageTest extends KernelTestBase {
     $passed = $this->fold($html, 'fold-repo-passed');
     $evidence = $this->fold($html, 'fold-repo-evidence');
     $this->assertStringContainsString('<summary>Tool evidence</summary>', $evidence);
+    // The only group, so it has no fold of its own, and no rule ids to line up.
+    $this->assertStringContainsString('<summary>Passed checks (Repo: 1 of 2 passed)</summary>', $passed);
+    $this->assertStringNotContainsString('class="arv-passed"', $passed);
+    $this->assertStringNotContainsString('class="rule"', $passed);
     $this->assertStringContainsString('No LICENSE file at the root', $evidence);
     $this->assertStringContainsString('gate-result--fail', $evidence);
     $this->assertStringNotContainsString('No LICENSE file at the root', $passed);
