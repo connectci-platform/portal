@@ -10,6 +10,7 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\Core\Url;
 use Drupal\node\NodeInterface;
 use Drupal\ood_software\Service\RepoNotificationService;
+use Drupal\ood_software\Service\RepoStates;
 use Drupal\ood_software\Service\ReviewAssignment;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 
@@ -27,12 +28,14 @@ final class TurnDownReviewForm extends ConfirmFormBase {
   public function __construct(
     protected ReviewAssignment $reviewAssignment,
     protected RepoNotificationService $notifier,
+    protected RepoStates $repoStates,
   ) {}
 
   public static function create(ContainerInterface $container): self {
     return new self(
       $container->get('ood_software.review_assignment'),
       $container->get('ood_software.repo_notifier'),
+      $container->get('ood_software.repo_states'),
     );
   }
 
@@ -65,9 +68,17 @@ final class TurnDownReviewForm extends ConfirmFormBase {
   }
 
   public function getCancelUrl(): Url {
-    // The review, or the queue before there is one.
-    return Url::fromUri(_ood_software_review_target($this->repo)['review']
-      ? 'internal:/appverse/review/' . $this->repo->id()
+    return _ood_software_review_target($this->repo)['review']
+      ? Url::fromUri('internal:/appverse/review/' . $this->repo->id())
+      : $this->listUrl();
+  }
+
+  /**
+   * Manage Repos for a PM; the catalog for anyone who cannot open that.
+   */
+  protected function listUrl(): Url {
+    return Url::fromUri($this->reviewAssignment->canAssign($this->currentUser())
+      ? 'internal:/appverse/manage-repos'
       : 'internal:/appverse');
   }
 
@@ -75,11 +86,15 @@ final class TurnDownReviewForm extends ConfirmFormBase {
    * @param array<string, mixed> $form
    */
   public function submitForm(array &$form, FormStateInterface $form_state): void {
-    if ($this->reviewAssignment->assign($this->repo, NULL)) {
-      $this->notifier->notifyTurnedDown($this->repo, $this->currentUser());
+    $form_state->setRedirectUrl($this->listUrl());
+    if (!$this->reviewAssignment->assign($this->repo, NULL)) {
+      $this->messenger()->addWarning($this->t('You are no longer the reviewer of @title.', ['@title' => $this->repo->label()]));
+      return;
     }
-    $this->messenger()->addStatus($this->t('You turned down the review of @title. The Appverse project managers have been told.', ['@title' => $this->repo->label()]));
-    $form_state->setRedirectUrl(Url::fromUri('internal:/appverse'));
+    $told = $this->notifier->notifyTurnedDown($this->repo, $this->currentUser(), $this->repoStates->isDecided($this->repo));
+    $this->messenger()->addStatus($told > 0
+      ? $this->t('You turned down the review of @title. The Appverse project managers have been told.', ['@title' => $this->repo->label()])
+      : $this->t('You turned down the review of @title. No Appverse project manager could be emailed, so please let one know.', ['@title' => $this->repo->label()]));
   }
 
 }

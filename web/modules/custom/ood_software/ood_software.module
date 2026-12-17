@@ -2176,7 +2176,7 @@ function ood_software_mail(string $key, array &$message, array $params): void {
         // attribute and escapes it for the visible link text.
         $message['body'][] = t('<p>Repository: <a href=":repo">:repo</a></p>', [':repo' => $repo]);
       }
-      $message['body'][] = _ood_software_review_link($node);
+      $message['body'][] = _ood_software_review_link($node, $params['can_open_queue'] ?? TRUE);
       break;
 
     // The reviewers' emails from the canvas (appverse-planning#47).
@@ -2223,13 +2223,22 @@ function ood_software_mail(string $key, array &$message, array $params): void {
     case 'review_assigned':
       $message['subject'] = t('[@site] You are assigned to review: @title', ['@site' => $site_name, '@title' => $title]);
       $message['body'][] = t('<p>You are assigned to review "@title".</p>', ['@title' => $title]);
-      $message['body'][] = _ood_software_review_link($node);
+      $message['body'][] = _ood_software_review_link($node, $params['can_open_queue'] ?? TRUE);
       $message['body'][] = t('<p>If you can\'t take this one on, you can turn it down and someone else will be assigned: <a href=":url">:url</a></p>', [
         ':url' => _ood_software_mail_url(Url::fromRoute('ood_software.repo_turn_down', ['node' => $node->id()])->toString()),
       ]);
       break;
 
     case 'review_turned_down':
+      if (!empty($params['decided'])) {
+        $message['subject'] = t('[@site] No longer has a reviewer: @title', ['@site' => $site_name, '@title' => $title]);
+        $message['body'][] = t('<p>@name is no longer the reviewer of "@title". No review is waiting, so it needs a new reviewer only when there is an update.</p>', [
+          '@name' => (string) ($params['by'] ?? t('The assigned reviewer')),
+          '@title' => $title,
+        ]);
+        $message['body'][] = _ood_software_review_link($node);
+        break;
+      }
       $message['subject'] = t('[@site] Needs a reviewer: @title', ['@site' => $site_name, '@title' => $title]);
       $message['body'][] = t('<p>@name turned down the review of "@title", so it has no reviewer now.</p>', [
         '@name' => (string) ($params['by'] ?? t('The assigned reviewer')),
@@ -2355,9 +2364,14 @@ function _ood_software_review_target(NodeInterface $repo): array {
  *
  * Review nodes exist only once a run's results are imported, so at
  * submission the link is almost always the queue, and is not called a review.
+ * Someone assigned without being a PM cannot open the queue, so they are told
+ * to wait for the review instead ($canOpenQueue, D8-3196).
  */
-function _ood_software_review_link(NodeInterface $repo): TranslatableMarkup {
+function _ood_software_review_link(NodeInterface $repo, bool $canOpenQueue = TRUE): TranslatableMarkup {
   $target = _ood_software_review_target($repo);
+  if (!$target['review'] && !$canOpenQueue) {
+    return t('<p>There is nothing to open yet. You will get an email when the review is ready to open.</p>');
+  }
   return $target['review']
     ? t('<p>The review: <a href=":url">:url</a></p>', [':url' => $target['url']])
     : t('<p>The repo in the review queue: <a href=":url">:url</a></p>', [':url' => $target['url']]);

@@ -93,6 +93,13 @@ final class RepoStates {
   }
 
   /**
+   * Whether the repo's review has been decided, with no other one waiting.
+   */
+  public function isDecided(NodeInterface $repo): bool {
+    return in_array($this->forRepo($repo)['review'], [AppverseStates::ACCEPTED, AppverseStates::DECLINED], TRUE);
+  }
+
+  /**
    * The words a reviewer sees after the Review value.
    *
    * A check that is really running is named whatever the value is, so an

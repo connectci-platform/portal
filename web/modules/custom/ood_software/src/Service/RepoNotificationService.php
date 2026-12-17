@@ -167,10 +167,27 @@ class RepoNotificationService {
    *
    * Goes to the reviewers who hear about new submissions, since the repo is
    * waiting for one of them again.
+   *
+   * @param \Drupal\node\NodeInterface $repo
+   *   The repo.
+   * @param \Drupal\Core\Session\AccountInterface $by
+   *   Who turned it down.
+   * @param bool $decided
+   *   Whether its review was already decided, so no reviewer is needed yet.
+   *
+   * @return int
+   *   How many were emailed.
    */
-  public function notifyTurnedDown(NodeInterface $repo, AccountInterface $by): void {
+  public function notifyTurnedDown(NodeInterface $repo, AccountInterface $by, bool $decided = FALSE): int {
     $others = array_filter($this->admins(TRUE), fn (UserInterface $user): bool => (int) $user->id() !== (int) $by->id());
-    $this->sendToUsers($others, 'review_turned_down', $repo, ['by' => $by->getDisplayName()]);
+    $sent = $this->sendToUsers($others, 'review_turned_down', $repo, ['by' => $by->getDisplayName(), 'decided' => $decided]);
+    if ($sent === 0) {
+      $this->logger->warning('Nobody was emailed that @name turned down the review of @title: no other active reviewer takes these emails.', [
+        '@name' => $by->getDisplayName(),
+        '@title' => $repo->label(),
+      ]);
+    }
+    return $sent;
   }
 
   /**
@@ -282,7 +299,10 @@ class RepoNotificationService {
         continue;
       }
       $seen[$user->id()] = TRUE;
-      $this->dispatch($key, $user->getEmail(), $user->getPreferredLangcode(), $repo, $extras);
+      $this->dispatch($key, $user->getEmail(), $user->getPreferredLangcode(), $repo, $extras + [
+        // The queue is closed to an assignee without the permission.
+        'can_open_queue' => $user->hasPermission(ReviewAssignment::PERMISSION),
+      ]);
     }
     return count($seen);
   }

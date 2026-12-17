@@ -679,9 +679,6 @@ header:has(> .appverse-hub-add-repo) {
     flex: 1 1 10rem;
     width: 0;
   }
-  .appverse-hub-card__cell--actions .appverse-hub-card__assign-select {
-    flex: 1 1 10rem;
-  }
   .appverse-hub-card__cell--actions .appverse-hub-card__assign-status {
     text-align: left;
   }

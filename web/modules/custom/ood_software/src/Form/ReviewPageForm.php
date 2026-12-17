@@ -32,6 +32,7 @@ use Drupal\ood_software\Service\DuplicateCheck;
 use Drupal\ood_software\Service\FindingOverride;
 use Drupal\ood_software\Service\RepoMemberApps;
 use Drupal\ood_software\Service\RepoProgress;
+use Drupal\ood_software\Service\RepoStates;
 use Drupal\ood_software\Service\ReviewAssignment;
 use Drupal\ood_software\Service\ReviewerMatches;
 use Drupal\ood_software\Service\ReviewDecision;
@@ -161,6 +162,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     protected RepoMemberApps $memberApps,
     protected RendererInterface $renderer,
     protected ReviewSaver $reviewSaver,
+    protected RepoStates $repoStates,
   ) {}
 
   public static function create(ContainerInterface $container): self {
@@ -178,6 +180,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       $container->get('ood_software.repo_member_apps'),
       $container->get('renderer'),
       $container->get('ood_software.review_saver'),
+      $container->get('ood_software.repo_states'),
     );
   }
 
@@ -381,8 +384,16 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
         '#description' => $this->reviewAssignment->canAssign($this->currentUser)
           ? Markup::create(implode('<br>', $this->reviewerMatches->summary($repo)))
           : NULL,
-        // People change their skills without touching the repo.
-        '#cache' => ['tags' => ['flagging_list']],
+        // Skills, names, roles and tags change without touching the repo.
+        '#cache' => ['tags' => ['flagging_list', 'user_list', 'taxonomy_term_list']],
+        '#access' => $this->reviewAssignment->canAssign($this->currentUser),
+      ];
+      // Who that was when the page was built: a save leaves a reviewer alone
+      // whom this page did not change, as they can turn the review down while
+      // it is open (D8-3196).
+      $form['assignee_was'] = [
+        '#type' => 'hidden',
+        '#default_value' => (string) ($assignee?->id() ?? ''),
         '#access' => $this->reviewAssignment->canAssign($this->currentUser),
       ];
       // A reviewer who is not a PM has no such box, so this is their way out.
@@ -391,7 +402,8 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
         '#title' => $this->t('Turn down this review'),
         '#url' => Url::fromRoute('ood_software.repo_turn_down', ['node' => $repo->id()]),
         '#access' => !$this->reviewAssignment->canAssign($this->currentUser)
-          && $assignee !== NULL && (int) $assignee->id() === (int) $this->currentUser->id(),
+          && $assignee !== NULL && (int) $assignee->id() === (int) $this->currentUser->id()
+          && !$this->repoStates->isDecided($repo),
       ];
     }
 
@@ -974,6 +986,10 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     if ($repo instanceof NodeInterface) {
       $uid = ($values['assignee'] ?? '') !== '' ? (int) $values['assignee'] : NULL;
       $canAssign = $this->reviewAssignment->canAssign($this->currentUser);
+      if ($this->assigneeUntouched($form_state)) {
+        $current = $this->reviewAssignment->assignee($repo);
+        $uid = $current !== NULL ? (int) $current->id() : NULL;
+      }
       // The first save of the review assigns the saver when nobody is
       // assigned (appverse-planning#47); assign() refuses a non-reviewer.
       if ($uid === NULL && ($node->get('moderation_state')->value ?? '') === 'draft' && $this->reviewAssignment->assignee($repo) === NULL) {
@@ -1023,6 +1039,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
         $assignee = $saved instanceof NodeInterface ? $this->reviewAssignment->assignee($saved) : NULL;
         // An entity autocomplete reads "Name (uid)".
         self::setInputValue($form_state, ['assignee'], $assignee ? $assignee->getDisplayName() . ' (' . $assignee->id() . ')' : '');
+        self::setInputValue($form_state, ['assignee_was'], (string) ($assignee?->id() ?? ''));
       }
       self::setInputValue($form_state, ['arv_revision'], self::pageToken($node));
       $form_state->set('arv_announce', $form_state->get('arv_announce') ?? (string) $this->t('Saved.'));
@@ -2640,13 +2657,22 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     }
     $repo = $node->get('field_arv_repo')->entity;
     $raw = $form_state->getValue('assignee');
-    if (!$repo instanceof NodeInterface || $raw === NULL || $raw === '') {
+    if (!$repo instanceof NodeInterface || $raw === NULL || $raw === '' || $this->assigneeUntouched($form_state)) {
       return;
     }
     $current = $this->reviewAssignment->assignee($repo);
     if ((int) $raw !== (int) ($current?->id() ?? 0) && !$this->reviewAssignment->canBeAssigned((int) $raw, $repo)) {
       $form_state->setErrorByName('assignee', $this->t('That person cannot be assigned: they must be an active user who does not own this repo.'));
     }
+  }
+
+  /**
+   * Whether the posted reviewer is the one the page was built with.
+   */
+  protected function assigneeUntouched(FormStateInterface $form_state): bool {
+    $was = $form_state->getUserInput()['assignee_was'] ?? NULL;
+    return is_scalar($was) && $form_state->hasValue('assignee')
+      && (int) $was === (int) $form_state->getValue('assignee');
   }
 
   /**

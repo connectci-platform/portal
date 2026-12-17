@@ -295,6 +295,29 @@ class ReviewerEmailsTest extends KernelTestBase {
   }
 
   /**
+   * Before there is a review, only a PM is sent to the queue (D8-3196).
+   *
+   * Anyone can be assigned, and the queue is closed to everyone else.
+   */
+  public function testAssigneeWithoutAccessIsNotSentToTheQueue(): void {
+    $repo = $this->makeRepo('ready_for_review');
+    foreach (['assigned', 'submitted'] as $case) {
+      foreach ([[$this->bob, TRUE], [$this->developer, FALSE]] as [$user, $isPm]) {
+        $this->container->get('state')->set('system.test_mail_collector', []);
+        if ($case === 'assigned') {
+          $this->notifier()->notifyAssigned($repo, $user);
+        }
+        else {
+          $this->notifier()->notifyTransition($this->makeRepo('ready_for_review', ['field_repo_assigned_reviewer' => $user->id()]), 'draft');
+        }
+        $body = $this->mailBody($case === 'assigned' ? 'review_assigned' : 'ready_for_review');
+        $this->assertSame($isPm, str_contains($body, '/appverse/manage-repos'), "$case $isPm");
+        $this->assertSame(!$isPm, str_contains($body, 'You will get an email when the review is ready to open.'), "$case $isPm");
+      }
+    }
+  }
+
+  /**
    * Turning a review down tells the reviewers who take new submissions.
    *
    * Not whoever turned it down, nor a reviewer who opted out.
