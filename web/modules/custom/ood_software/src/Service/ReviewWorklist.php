@@ -225,10 +225,11 @@ final class ReviewWorklist {
         }
       }
       foreach ((array) ($block['gate_summary']['others'] ?? []) as $pill) {
-        if (in_array($pill['key'] ?? '', $waiting, TRUE)) {
-          continue;
-        }
         if (self::isNotChecked((array) $pill)) {
+          // Its row waits in the list instead.
+          if (in_array($pill['key'] ?? '', $waiting, TRUE)) {
+            continue;
+          }
           $out['passed'][$key][] = self::notChecked((array) $pill);
         }
         else {

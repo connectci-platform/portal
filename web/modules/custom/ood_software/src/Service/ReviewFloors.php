@@ -233,6 +233,10 @@ final class ReviewFloors {
   /**
    * The required checks the tool could not run, each on its finding row.
    *
+   * Scoped as a failure of the same row is (findingFloor()): a repo-level row
+   * holds up every app, an app's row its own app. Empty until the site has the
+   * field a result is stored in.
+   *
    * @return array<int, array{pid: string, gate: string, target: string, name: string, apps: array<int, string>, result: ?string}>
    *   One entry per row: the finding's id, the gate, the row's element id on
    *   the review page, the name to show, the verdicts it holds up and the
@@ -240,13 +244,19 @@ final class ReviewFloors {
    */
   public static function gates(NodeInterface $review): array {
     $found = [];
-    $add = static function (array $criteria, array $rows, array $apps, string $suffix = '') use (&$found): void {
-      foreach (GateCheck::rows($criteria, $rows) as $pid => $gate) {
-        $found[$pid] = [
+    $add = static function (array $findings, array $apps, string $suffix = '') use (&$found): void {
+      $findings = array_filter($findings, static fn (FieldableEntityInterface $f): bool => $f->hasField('field_rvf_gate_result'));
+      $rows = self::read($findings);
+      $gates = GateCheck::rows($rows);
+      $count = array_count_values($gates);
+      foreach ($gates as $pid => $gate) {
+        // One check can have a row per file, so those name the file.
+        $file = $count[$gate] > 1 ? explode(':', $rows[$pid]['defect_key'], 2)[0] : '';
+        $found[] = [
           'pid' => (string) $pid,
           'gate' => $gate,
           'target' => 'finding-' . $pid,
-          'name' => (ReviewPageData::GATE_LABELS[$gate] ?? $gate) . $suffix,
+          'name' => (ReviewPageData::GATE_LABELS[$gate] ?? $gate) . ($file !== '' ? ' for ' . $file : '') . $suffix,
           'apps' => array_map('strval', $apps),
           'result' => in_array($rows[$pid]['gate_result'], GateCheck::RESULTS, TRUE) ? $rows[$pid]['gate_result'] : NULL,
         ];
@@ -256,19 +266,13 @@ final class ReviewFloors {
     foreach ($review->get('field_arv_verdicts')->referencedEntities() as $verdict) {
       $verdicts[(string) $verdict->id()] = $verdict;
     }
-    $repoRows = self::read($review->get('field_arv_repo_findings')->referencedEntities());
     foreach ($verdicts as $id => $verdict) {
-      $rows = self::read($verdict->get('field_rvv_findings')->referencedEntities());
       $app = $verdict->get('field_rvv_app_ref')->entity;
       $name = $app ? $app->label() : ($verdict->get('field_rvv_app_id')->value ?? '');
-      $add(self::decode($verdict, 'field_rvv_criteria'), $rows, [$id], count($verdicts) > 1 ? ' (' . $name . ')' : '');
-      // A single app's findings can carry the repo's rows.
-      if (count($verdicts) === 1) {
-        $repoRows += $rows;
-      }
+      $add($verdict->get('field_rvv_findings')->referencedEntities(), [$id], count($verdicts) > 1 ? ' (' . $name . ')' : '');
     }
-    $add(self::decode($review, 'field_arv_repo_criteria'), $repoRows, array_keys($verdicts));
-    return array_values($found);
+    $add($review->get('field_arv_repo_findings')->referencedEntities(), array_keys($verdicts));
+    return $found;
   }
 
   /**
@@ -281,15 +285,6 @@ final class ReviewFloors {
    */
   public static function pendingGates(array $gates): array {
     return array_values(array_filter($gates, static fn (array $gate): bool => $gate['result'] === NULL));
-  }
-
-  /**
-   * Gate criteria stored as JSON.
-   *
-   * @return array<string, mixed>
-   */
-  private static function decode(FieldableEntityInterface $entity, string $field): array {
-    return json_decode((string) ($entity->get($field)->value ?? ''), TRUE) ?: [];
   }
 
   /**
@@ -309,8 +304,10 @@ final class ReviewFloors {
       $rows[$p->id()] = [
         'rule' => (string) $value('field_rvf_rule'),
         'aspect' => (string) $value('field_rvf_aspect'),
-        // The reviewer's severity when they changed it (FindingOverride).
-        'severity' => FindingOverride::effectiveSeverity($value('field_rvf_severity'), $value('field_rvf_override_severity')),
+        // The reviewer's severity when they changed it (FindingOverride). A
+        // check they failed had none of its own, and reads High, as on the
+        // review page.
+        'severity' => $result === 'fail' && $result !== GateCheck::effectiveResult($tool, NULL) ? 'high' : FindingOverride::effectiveSeverity($value('field_rvf_severity'), $value('field_rvf_override_severity')),
         'dismissed' => (bool) $value('field_rvf_dismissed'),
         // gates() needs the tool's own result, floors() the effective one,
         // and the two differ only on a settled gate.

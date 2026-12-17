@@ -391,6 +391,12 @@ describe('Appverse review worklist', () => {
       cy.get(row).parents('details').invoke('attr', 'open', '');
       open();
       cy.get(row).find(`input[name="gate_result[${finding}]"][value="fail"]`).check();
+      cy.get('#arv-send-reason li').should('have.length', 1).and('contain.text', 'README substantive failed');
+      cy.get('input[name="send_decision"]').should('be.disabled');
+      cy.get(row).find('.finding-cancel').click();
+      cy.get('input[name="send_decision"]').should('not.be.disabled');
+      open();
+      cy.get(row).find(`input[name="gate_result[${finding}]"][value="fail"]`).check();
       cy.get(row).find('[name^="save_finding__"]').click();
       cy.get(row).find('.arv-saved').should('have.text', 'Saved.');
       cy.visit(`/appverse/review/${seed.reviewNid}`);

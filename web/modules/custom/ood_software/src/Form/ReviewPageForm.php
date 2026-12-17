@@ -364,6 +364,12 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     elseif ($updating) {
       $this->addDecisionElements($form, $page, $node);
       $this->addDuplicateElements($form, $page);
+      // Every app's blocks have the same keys, so they are not merged.
+      foreach ([$page['repo_blocks'], ...array_column($page['apps'], 'blocks')] as $blocks) {
+        foreach ($blocks as $block) {
+          $this->addGateElements($form, $block);
+        }
+      }
     }
     else {
       $this->addAssessmentElement($form, $page);
@@ -760,6 +766,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
    */
   public function saveUpdate(array &$form, FormStateInterface $form_state): void {
     $values = $form_state->getValues();
+    $findings = $this->node->get('field_arv_repo_findings')->referencedEntities();
     foreach ($this->node->get('field_arv_verdicts')->referencedEntities() as $verdict) {
       $pid = $verdict->id();
       $changed = FALSE;
@@ -777,6 +784,12 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       if ($changed) {
         $verdict->save();
       }
+      $findings = array_merge($findings, $verdict->get('field_rvv_findings')->referencedEntities());
+    }
+    // So does a required check the tool could not run (D8-2998).
+    foreach ($findings as $finding) {
+      $this->saveProse($finding, $values);
+      $this->saveGateResult($finding, $values);
     }
     $this->setText($this->node, 'field_arv_contributor_response', $values['response'] ?? '');
     $note = trim((string) ($values['new_note'] ?? ''));
@@ -896,7 +909,8 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       ]),
       'data-checklist' => json_encode([
         'apps' => array_map(static fn (array $app): array => array_intersect_key($app, ['name' => 1, 'backed' => 1, 'kept' => 1]), $apps) ?: new \stdClass(),
-        'gates' => array_map(static fn (array $gate): array => array_intersect_key($gate, ['pid' => 1, 'target' => 1, 'name' => 1, 'apps' => 1]), $gates),
+        // All of them: a recorded result can still be changed on the page.
+        'gates' => array_map(static fn (array $gate): array => array_intersect_key($gate, ['pid' => 1, 'target' => 1, 'name' => 1, 'apps' => 1]), array_values($this->gates)),
         'texts' => SendChecklist::texts(),
       ]),
       'aria-describedby' => 'arv-send-reason',
@@ -1433,6 +1447,12 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     // Read before any finding is (findingArray()); the tool-only page has the
     // checks as the tool left them.
     $this->gates = $this->toolOnly ? [] : array_column(ReviewFloors::gates($node), NULL, 'pid');
+    // On a sent review nothing waits for a result, unless the decision is
+    // being updated.
+    if (ReviewDecisionApplier::sent($node) !== NULL
+      && !($duplicateCheck && $this->getRequest()->query->get('update') && $this->applier->updateBlocker($node) === NULL)) {
+      $this->gates = array_filter($this->gates, static fn (array $gate): bool => $gate['result'] !== NULL);
+    }
 
     $rerun = $this->rerunState($node, $repo);
     $previous = $this->previousReviews($node, $repo);
@@ -1554,8 +1574,8 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     $notes = array_reverse($notes);
 
     $repoRows = [$node->get('field_arv_repo_findings')];
-    $verdict = $node->get('field_arv_verdicts')->entity;
-    if (count($apps) === 1 && $verdict instanceof ParagraphInterface) {
+    // An app's findings can carry the repo gates' rows.
+    foreach ($node->get('field_arv_verdicts')->referencedEntities() as $verdict) {
       $repoRows[] = $verdict->get('field_rvv_findings');
     }
     $repoGates = ReviewPageData::gatePills($this->gateCriteria($node, 'field_arv_repo_criteria', $repoRows));
@@ -2697,8 +2717,19 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
    */
   protected function addGateElements(array &$form, array $block): void {
     foreach ($block['checked']['rows'] ?? [] as $row) {
-      if (isset($row['gate'])) {
+      if (!isset($row['gate'])) {
+        continue;
+      }
+      if (empty($form['#updating'])) {
         $this->addProseElement($form, $row);
+      }
+      // Updating a sent decision, only a check in the way of accepting is
+      // asked for, and only Passed helps: the contributor already has the
+      // review, where a failed row would show before the update is sent.
+      elseif ($row['gate']['result'] === NULL) {
+        $this->addProseElement($form, $row);
+        unset($form['save_finding'][$row['pid']], $form['gate_result'][$row['pid']]['#options']['fail']);
+        $form['prose'][$row['pid']]['#description'] = $this->t('Required: what you checked. If the check fails, do not accept the app, and say why in the email.');
       }
     }
   }

@@ -26,7 +26,7 @@ class GateCheckTest extends UnitTestCase {
   }
 
   /**
-   * Only a gate the criteria say was not checked, and only its own rows.
+   * Every row of a gate that was not checked, and no other row.
    *
    * @covers ::pending
    */
@@ -37,10 +37,35 @@ class GateCheckTest extends UnitTestCase {
       3 => self::row('STR-08', 'not_checked', 'requirements.txt:dependency-manifest-inconsistent'),
       4 => self::row('QUA-06', 'NOT CHECKED', 'icon.png:icon-mismatch'),
       5 => self::row('STR-02', 'pass'),
+      6 => self::row('STR-06', 'NOT CHECKED', 'template/script.sh:bash-syntax-error'),
+      7 => self::row('STR-01', 'not_checked', 'README.md:other:tone'),
     ];
-    $this->assertSame([1 => 'readme_substantive'], GateCheck::pending(['readme_substantive' => 'not_checked', 'license' => 'pass'], $rows));
-    $this->assertSame([], GateCheck::pending(['readme_substantive' => 'pass', 'license' => 'pass'], $rows), 'A row can be unchecked while its gate has a result.');
-    $this->assertSame([], GateCheck::pending(['metadata' => 'not_checked'], $rows), 'No unchecked row of its own, so there is nothing to settle it on.');
+    $this->assertSame([1 => 'readme_substantive', 2 => 'license', 6 => 'template_syntax'], GateCheck::pending($rows));
+  }
+
+  /**
+   * A warning or a failure on one file does not settle another file's check.
+   *
+   * The tool stores a gate's worst result, and ranks both above "not
+   * checked", so the stored value alone hides the row nobody has looked at.
+   *
+   * @covers ::pending
+   * @dataProvider providerOtherResults
+   */
+  public function testAnotherRowDoesNotHideAnUncheckedOne(string $other): void {
+    $rows = [
+      1 => self::row('STR-06', $other, 'template/before.sh:bash-syntax-error'),
+      2 => self::row('STR-06', 'not_checked', 'template/script.sh:bash-syntax-error'),
+    ];
+    $this->assertSame([2 => 'template_syntax'], GateCheck::pending($rows));
+  }
+
+  /**
+   * @return array<string, array{0: string}>
+   *   The other row's result.
+   */
+  public static function providerOtherResults(): array {
+    return ['warned' => ['warn'], 'failed, and maybe dismissed' => ['fail'], 'passed' => ['pass']];
   }
 
   /**
@@ -51,9 +76,8 @@ class GateCheckTest extends UnitTestCase {
    */
   public function testSettledRowsAreNotPending(): void {
     $rows = [7 => self::row('STR-02', 'not_checked', 'manifest.yml:missing-field', 'pass')];
-    $criteria = ['metadata' => 'not_checked'];
-    $this->assertSame([7 => 'metadata'], GateCheck::rows($criteria, $rows));
-    $this->assertSame([], GateCheck::pending($criteria, $rows));
+    $this->assertSame([7 => 'metadata'], GateCheck::rows($rows));
+    $this->assertSame([], GateCheck::pending($rows));
   }
 
   /**
@@ -83,6 +107,10 @@ class GateCheckTest extends UnitTestCase {
     $this->assertSame('pass', GateCheck::effectiveCriteria($criteria, [$five('pass'), $six('pass')])['template_syntax']);
     $this->assertSame('fail', GateCheck::effectiveCriteria($criteria, [$five('fail'), $six(NULL)])['template_syntax']);
     $this->assertSame($criteria, GateCheck::effectiveCriteria($criteria, []));
+    $this->assertSame('warn', GateCheck::effectiveCriteria(['template_syntax' => 'warn'], [$six('pass')])['template_syntax'], 'The warning is still there.');
+    $this->assertSame('fail', GateCheck::effectiveCriteria(['template_syntax' => 'warn'], [$six('fail')])['template_syntax']);
+    $this->assertSame('fail', GateCheck::effectiveCriteria(['template_syntax' => 'fail'], [$six('pass')])['template_syntax'], "The tool's failure is not replaced.");
+    $this->assertSame(['license' => 'pass'], GateCheck::effectiveCriteria(['license' => 'pass'], [$six('pass')]), 'No gate is added.');
   }
 
   /**

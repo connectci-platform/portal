@@ -37,7 +37,9 @@
    floor), or null for a dismissed row, which only carries its section. #}
 {% macro finding_row(finding, form, can_edit, item, labels) %}
   {% import _self as m %}
-  {% set editable = can_edit and form.save_finding[finding.pid] is defined %}
+  {# While a sent decision is updated, only a required check waiting for a
+     result is: the update saves it, so it has no Save of its own. #}
+  {% set editable = (can_edit and form.save_finding[finding.pid] is defined) or (form['#updating'] and form.gate_result[finding.pid] is defined) %}
   {% set section = item.section ?? finding.section ?? '' %}
   <div class="finding" id="finding-{{ finding.pid }}"{% if section %} data-section="{{ section }}"{% endif %}>
     {# What an AJAX save just did here. The announcement already speaks it,
@@ -125,7 +127,7 @@
         {% endif %}
         {{ attribute(form.prose, finding.pid) }}
         <div class="fnote-actions">
-          {{ attribute(form.save_finding, finding.pid) }}
+          {% if form.save_finding[finding.pid] is defined %}{{ attribute(form.save_finding, finding.pid) }}{% endif %}
           <button type="button" class="btn ghost finding-cancel">{{ 'Cancel'|t }}</button>
           {% if form.delete_finding[finding.pid] is defined %}
             <span class="finding-delete">{{ attribute(form.delete_finding, finding.pid) }}</span>

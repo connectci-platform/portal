@@ -7,6 +7,7 @@ use Drupal\Core\Form\ConfirmFormBase;
 use Drupal\Core\Form\EnforcedResponseException;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Render\Markup;
+use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\Core\Url;
 use Drupal\node\NodeInterface;
 use Drupal\ood_software\Service\GateCheck;
@@ -106,7 +107,7 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
       ReviewFloors::problems($appDecisions, ReviewFloors::forReview($node), $names),
       // A required check the tool could not run is the reviewer's to make
       // before accepting (D8-2998).
-      array_map(static fn (array $gate): string => (string) GateCheck::text($gate['name']),
+      array_map(static fn (array $gate): TranslatableMarkup => GateCheck::text($gate['name']),
         GateCheck::blocking($appDecisions, ReviewFloors::pendingGates(ReviewFloors::gates($node)))),
       // Any Accept is conditional on the duplicate check (A4).
       DuplicateCheck::problems($appDecisions, $duplicates, $names),
@@ -118,7 +119,13 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
       foreach ($problems as $problem) {
         $this->messenger()->addError($problem);
       }
-      throw new EnforcedResponseException(new RedirectResponse($this->getCancelUrl()->toString()));
+      // Back to the page that can put it right: for an update, the one with
+      // the decisions open.
+      $back = $this->getCancelUrl();
+      if ($this->updating) {
+        $back->setOption('query', ['update' => 1]);
+      }
+      throw new EnforcedResponseException(new RedirectResponse($back->toString()));
     }
     // Accepting an app marked a duplicate is the reviewer's call; say so.
     foreach (DuplicateCheck::warnings($appDecisions, $duplicates, $names) as $warning) {

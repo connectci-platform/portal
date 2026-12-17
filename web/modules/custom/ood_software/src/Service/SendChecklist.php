@@ -11,10 +11,6 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
  * that list current as the reviewer types, from the same texts (texts()), but
  * has its own copy of the rules: change both.
  *
- * The review page lists it under the send button. js/appverse-review.js keeps
- * that list current as the reviewer types, from the same texts (texts()), but
- * has its own copy of the rules: change both.
- *
  * This is guidance. ReviewDecision, ReviewFloors, GateCheck and
  * DuplicateCheck::problems() are what refuse a send, and the email preview
  * lists what they say.
@@ -81,7 +77,7 @@ final class SendChecklist {
    */
   public static function texts(): array {
     $texts = [];
-    foreach (['decision', 'response', 'gate', 'duplicate', 'duplicate_rationale', 'rationale'] as $key) {
+    foreach (['decision', 'response', 'gate', 'gate_failed', 'duplicate', 'duplicate_rationale', 'rationale'] as $key) {
       $texts[$key] = strtr((string) self::text($key, '[app]'), ['[app]' => '@app']);
     }
     return $texts;
@@ -96,6 +92,8 @@ final class SendChecklist {
       'decision' => new TranslatableMarkup('Choose a decision for @app.', $args),
       'response' => new TranslatableMarkup('Write the email to the contributor.'),
       'gate' => GateCheck::text($app),
+      // The page's script alone needs it: once saved, accepting is not offered.
+      'gate_failed' => new TranslatableMarkup('Choose another decision: @app failed.', $args),
       'duplicate' => new TranslatableMarkup('Record the duplicate check for @app.', $args),
       'duplicate_rationale' => new TranslatableMarkup('Record the duplicate check for @app, with a rationale.', $args),
       default => new TranslatableMarkup('Write the rationale for the duplicate check on @app.', $args),

@@ -247,12 +247,16 @@
           }
           // A check the reviewer has to make, for an app being accepted.
           gates.forEach((gate) => {
-            const accepting = Array.from(selects).some((s) => ['accept', 'accept_with_suggestions'].includes(s.value)
-              && gate.apps.some((pid) => s.name === `conclusion[${pid}]`));
+            const accepting = gate.apps.find((pid) => Array.from(selects).some((s) => s.name === `conclusion[${pid}]`
+              && ['accept', 'accept_with_suggestions'].includes(s.value)));
             const result = form.querySelector(`input[name="gate_result[${gate.pid}]"]:checked`);
             const note = form.querySelector(`textarea[name="prose[${gate.pid}]"]`);
             if (accepting && !(result && note && note.value.trim() !== '')) {
               add(gate.target, 'gate', gate.name);
+            }
+            // The choice goes once this is saved; until then, say so.
+            else if (accepting && result.value === 'fail') {
+              add(`decision-${accepting}`, 'gate_failed', gate.name);
             }
           });
           each((pid, app, decision) => {
@@ -444,6 +448,11 @@
                 el.value = el.defaultValue;
               }
             });
+            // The send checklist reads a required check's result.
+            const result = box.querySelector('input[name^="gate_result["]');
+            if (result) {
+              result.dispatchEvent(new Event('change'));
+            }
             setOpen(false);
             hint.focus();
           });
