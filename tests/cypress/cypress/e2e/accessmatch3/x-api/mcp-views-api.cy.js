@@ -72,7 +72,7 @@ describe("Test MCP Views JSON:API Endpoints", () => {
 
     beforeEach(() => {
       cy.clearCookies();
-      cy.loginUser(USERNAME, PASSWORD);
+      cy.loginAs(USERNAME, PASSWORD);
     });
 
     views.forEach(({ path, label }) => {
