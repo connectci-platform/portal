@@ -148,7 +148,8 @@ describe('Appverse search: match reasons on cards', { includeShadowDom: true }, 
   before(() => {
     cy.request('/sites/default/files/appverse-cache/appverse-data.json').then((response) => {
       expect(response.status).to.eq(200);
-      const softwareList = response.body.software || [];
+      // Software with no apps isn't listed since D8-3198.
+      const softwareList = (response.body.software || []).filter((software) => (software.apps || []).length > 0);
       const monorepos = (response.body.repos || []).filter((repo) => (repo.apps || []).length > 1);
       expect(softwareList.length, 'software items in the appverse cache').to.be.greaterThan(0);
 
@@ -177,12 +178,12 @@ describe('Appverse search: match reasons on cards', { includeShadowDom: true }, 
 
   function searchSoftware(query) {
     cy.visit('/appverse');
-    cy.get('input[placeholder="Search for apps"]', { timeout: 30000 }).should('be.visible').clear().type(query, { parseSpecialCharSequences: false });
+    cy.get('input[placeholder="Search apps"], input[placeholder="Search for apps"]', { timeout: 30000 }).should('be.visible').clear().type(query, { parseSpecialCharSequences: false });
   }
 
   function searchRepos(query) {
     cy.visit('/appverse#/repos');
-    cy.get('input[placeholder="Search Monorepos"]', { timeout: 30000 }).should('be.visible').clear().type(query, { parseSpecialCharSequences: false });
+    cy.get('input[placeholder="Search monorepos"], input[placeholder="Search Monorepos"]', { timeout: 30000 }).should('be.visible').clear().type(query, { parseSpecialCharSequences: false });
   }
 
   // The card (by data-testid) whose title (the h3 text) is exactly `title`.

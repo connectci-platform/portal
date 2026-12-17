@@ -52,6 +52,7 @@ describe('Appverse sidebar: Implementation facet', { includeShadowDom: true }, (
   let appType;
   let topic;
   let expected;
+  let unfilteredCounts;
 
   before(() => {
     cy.request('/sites/default/files/appverse-cache/appverse-data.json').then((response) => {
@@ -59,7 +60,10 @@ describe('Appverse sidebar: Implementation facet', { includeShadowDom: true }, (
       softwareList = response.body.software || [];
       expect(softwareList.length, 'software items in the appverse cache').to.be.greaterThan(0);
 
-      const full = softwareList.length;
+      // Software with no apps isn't listed since D8-3198. The catalog is
+      // released on its own, so both counts are right until that is live.
+      const full = softwareList.filter((software) => (software.apps || []).length > 0).length;
+      unfilteredCounts = [full, softwareList.length];
       const implNames = new Set();
       const softwareTagNames = new Set();
       softwareList.forEach((software) => {
@@ -139,11 +143,17 @@ describe('Appverse sidebar: Implementation facet', { includeShadowDom: true }, (
     cy.get('[data-testid="software-tile"]', { timeout: 30000 }).should('have.length', count);
   }
 
+  function expectAllTiles() {
+    cy.get('[data-testid="software-tile"]', { timeout: 30000 }).should(($tiles) => {
+      expect($tiles.length, 'cards with no filter on').to.be.oneOf(unfilteredCounts);
+    });
+  }
+
   it('narrows results with the Implementation, App Type and Topics facets', () => {
     cy.visit('/appverse#/');
-    expectTiles(expected.full);
+    expectAllTiles();
 
-    cy.contains('button', 'Show Filters').click();
+    cy.contains('button', /^\s*(Show )?Filters/).click();
 
     // Implementation sits right after App Type and counts the distinct app tags.
     sidebar().find('h3', { timeout: 30000 }).should(($h3s) => {
@@ -181,7 +191,7 @@ describe('Appverse sidebar: Implementation facet', { includeShadowDom: true }, (
     checkbox('App Type', appType).uncheck({ scrollBehavior: 'center' });
     expectTiles(expected.impl);
     checkbox('Implementation', impl).uncheck({ scrollBehavior: 'center' });
-    expectTiles(expected.full);
+    expectAllTiles();
     cy.location('hash').should('not.include', 'implementation=');
   });
 });
