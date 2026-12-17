@@ -1,0 +1,20 @@
+uuid: 597ff4f9-78e8-4ae7-bc77-494d003cdc8f
+langcode: en
+status: true
+dependencies:
+  module:
+    - node
+id: node.field_doc_weight
+field_name: field_doc_weight
+entity_type: node
+type: integer
+settings:
+  unsigned: false
+  size: normal
+module: core
+locked: false
+cardinality: 1
+translatable: false
+indexes: {  }
+persist_with_no_fields: false
+custom_storage: false

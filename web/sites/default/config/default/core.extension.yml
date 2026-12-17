@@ -7,6 +7,7 @@ module:
   access_by_ref: 0
   access_cilink: 0
   access_content_api: 0
+  access_documentation: 0
   access_entity_copy: 0
   access_events: 0
   access_llm: 0

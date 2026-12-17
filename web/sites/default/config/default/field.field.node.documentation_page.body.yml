@@ -1,0 +1,24 @@
+uuid: f85024ec-d8d7-43cb-b59c-6a7dfaad7cf2
+langcode: en
+status: true
+dependencies:
+  config:
+    - field.storage.node.body
+    - node.type.documentation_page
+  module:
+    - text
+id: node.documentation_page.body
+field_name: body
+entity_type: node
+bundle: documentation_page
+label: Body
+description: ''
+required: false
+translatable: false
+default_value: {  }
+default_value_callback: ''
+settings:
+  display_summary: true
+  required_summary: false
+  allowed_formats: {  }
+field_type: text_with_summary

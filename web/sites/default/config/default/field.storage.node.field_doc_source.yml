@@ -1,0 +1,21 @@
+uuid: 4cf493ef-ba9b-4fdc-b7b1-b27f57f28f5d
+langcode: en
+status: true
+dependencies:
+  module:
+    - node
+id: node.field_doc_source
+field_name: field_doc_source
+entity_type: node
+type: string
+settings:
+  max_length: 255
+  case_sensitive: false
+  is_ascii: false
+module: core
+locked: false
+cardinality: 1
+translatable: false
+indexes: {  }
+persist_with_no_fields: false
+custom_storage: false

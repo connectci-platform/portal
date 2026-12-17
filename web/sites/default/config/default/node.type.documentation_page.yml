@@ -1,0 +1,17 @@
+uuid: f38511d6-2238-4673-af64-c46069326105
+langcode: en
+status: true
+dependencies:
+  module:
+    - menu_ui
+third_party_settings:
+  menu_ui:
+    available_menus: []
+    parent: ''
+name: 'Documentation page'
+type: documentation_page
+description: 'Imported from the ACCESS documentation GitHub repository. Edits made here are overwritten by the next import.'
+help: null
+new_revision: true
+preview_mode: 0
+display_submitted: false

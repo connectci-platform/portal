@@ -1,0 +1,43 @@
+uuid: 23f706c6-1c07-49d6-9984-bdb523c54132
+langcode: en
+status: true
+dependencies:
+  config:
+    - core.entity_view_mode.node.text
+    - field.field.node.documentation_page.body
+    - field.field.node.documentation_page.field_doc_hash
+    - field.field.node.documentation_page.field_doc_parent
+    - field.field.node.documentation_page.field_doc_source
+    - field.field.node.documentation_page.field_doc_weight
+    - field.field.node.documentation_page.field_domain_access
+    - field.field.node.documentation_page.field_domain_all_affiliates
+    - node.type.documentation_page
+  module:
+    - text
+id: node.documentation_page.text
+targetEntityType: node
+bundle: documentation_page
+mode: text
+content:
+  body:
+    type: text_default
+    label: hidden
+    settings: {  }
+    third_party_settings: {  }
+    weight: 0
+    region: content
+  documentation_children:
+    settings: {  }
+    third_party_settings: {  }
+    weight: 1
+    region: content
+hidden:
+  field_doc_hash: true
+  field_doc_parent: true
+  field_doc_source: true
+  field_doc_weight: true
+  field_domain_access: true
+  field_domain_all_affiliates: true
+  langcode: true
+  links: true
+  search_api_excerpt: true
