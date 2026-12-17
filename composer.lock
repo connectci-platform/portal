@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "0ed8be5c052cdeae9d8dd9a43278755b",
+    "content-hash": "c27586c29e2dca411ae3d13cd4ac1dd3",
     "packages": [
         {
             "name": "access/drupal_seamless_cilogon",
@@ -534,13 +534,12 @@
         },
         {
             "name": "connectci/asp-theme",
-            "version": "dev-main",
+            "version": "dev-d8-3172",
             "source": {
                 "type": "git",
                 "url": "https://github.com/connectci-platform/aspTheme.git",
-                "reference": "c7d5556d855954bfeba27c9b0679ba3dc7399f57"
+                "reference": "3a596d510c6da193c3dda670d260afb85cf6b921"
             },
-            "default-branch": true,
             "type": "drupal-theme",
             "license": [
                 "MIT"
@@ -556,7 +555,7 @@
                 "issues": "https://github.com/connectci-platform/aspTheme/issues",
                 "source": "https://github.com/connectci-platform/aspTheme"
             },
-            "time": "2026-12-11T21:51:15+00:00"
+            "time": "2026-12-17T16:51:55+00:00"
         },
         {
             "name": "connectci/campus-champions-theme",
