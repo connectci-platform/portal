@@ -194,7 +194,7 @@ describe('Appverse search: matching apps on software cards', { includeShadowDom:
 
   function searchFor(query) {
     cy.visit('/appverse');
-    cy.get('input[placeholder="Search for apps"]', { timeout: 30000 }).should('be.visible').clear().type(query, { parseSpecialCharSequences: false });
+    cy.get('input[placeholder="Search apps"], input[placeholder="Search for apps"]', { timeout: 30000 }).should('be.visible').clear().type(query, { parseSpecialCharSequences: false });
   }
 
   // The software card whose title (the h3 link text) is exactly `title`.
@@ -287,7 +287,7 @@ describe('Appverse search: matching apps on software cards', { includeShadowDom:
 
     // The sidebar starts hidden. The mobile drawer renders a second copy of
     // the filters, so scope to the desktop sidebar wrapper (hidden lg:block).
-    cy.contains('button', 'Show Filters').click();
+    cy.contains('button', /^\s*(Show )?Filters/).click();
     cy.get('div.lg\\:block', { timeout: 30000 })
       .find('h3')
       .filter((i, el) => sectionTitle.test(el.textContent.trim()))
