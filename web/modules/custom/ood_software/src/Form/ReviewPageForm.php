@@ -923,6 +923,13 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
           ], $missing),
         ],
       ],
+      // Says how much is left as that changes: the button that the list
+      // describes is disabled, so it never takes focus to read it out.
+      'status' => [
+        '#type' => 'html_tag',
+        '#tag' => 'p',
+        '#attributes' => ['class' => ['arv-send-status', 'visually-hidden'], 'role' => 'status'],
+      ],
     ];
   }
 

@@ -7,13 +7,13 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
 /**
  * What is left to do before a review's decision can be sent (D8-3193).
  *
- * The review page lists all of it under the send button, and the email
- * preview lists it again. js/appverse-review.js keeps the page's list current
- * as the reviewer types, from the same texts (texts()), so a rule changed
- * here changes there too.
+ * The review page lists it under the send button. js/appverse-review.js keeps
+ * that list current as the reviewer types, from the same texts (texts()), but
+ * has its own copy of the rules: change both.
  *
- * This is guidance. ReviewDecision, ReviewFloors and DuplicateCheck::problems()
- * are what refuse a send.
+ * This is guidance. ReviewDecision, ReviewFloors and
+ * DuplicateCheck::problems() are what refuse a send, and the email preview
+ * lists what they say.
  *
  * Pure.
  */

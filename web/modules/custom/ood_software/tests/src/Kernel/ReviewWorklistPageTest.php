@@ -939,6 +939,19 @@ class ReviewWorklistPageTest extends KernelTestBase {
   }
 
   /**
+   * The line that tells a screen reader how much is left (D8-3193).
+   *
+   * It is in the page from the start, empty, and outside the list: the list is
+   * hidden once nothing is left, which is when it says so.
+   */
+  public function testSendStatusLineIsOutsideTheList(): void {
+    $html = $this->renderAs($this->reviewer, $this->makeReview(['root' => []]));
+    $this->assertSame(1, preg_match('/<p[^>]*class="arv-send-status visually-hidden"[^>]*role="status"[^>]*><\/p>/', $html));
+    $this->assertSame(1, preg_match('/<div[^>]*id="arv-send-reason".*?<\/div>/s', $html, $m));
+    $this->assertStringNotContainsString('arv-send-status', $m[0]);
+  }
+
+  /**
    * Preview email shows the email with the duplicate check still missing, and
    * sends nothing (D8-3193).
    */
