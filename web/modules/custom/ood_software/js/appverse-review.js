@@ -199,6 +199,7 @@
         const preview = form.querySelector('.arv-preview');
         let shown = null;
         const reason = document.getElementById(button.getAttribute('aria-describedby'));
+        const status = form.querySelector('.arv-send-status');
         const selects = form.querySelectorAll('select[name^="conclusion["]');
         const response = form.querySelector('textarea[name="response"]');
         const order = ['accept', 'accept_with_suggestions', 'request_changes', 'reject'];
@@ -276,6 +277,12 @@
           // Redrawn only when it changes, so a link keeps its focus.
           const key = JSON.stringify(items);
           if (reason && selects.length && key !== shown) {
+            // Not on the first pass, which only draws what the page has.
+            if (status && shown !== null) {
+              status.textContent = items.length
+                ? Drupal.formatPlural(items.length, '1 thing left before you can send.', '@count things left before you can send.')
+                : Drupal.t('Nothing is left. You can send the decision.');
+            }
             shown = key;
             let list = reason.querySelector('ul');
             if (!list) {

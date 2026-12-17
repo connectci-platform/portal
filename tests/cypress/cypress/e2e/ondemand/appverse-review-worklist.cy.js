@@ -334,6 +334,7 @@ describe('Appverse review worklist', () => {
       cy.get('#arv-send-reason').should('be.visible').find('li').should('have.length', 2);
       cy.get('textarea[name="response"]').type('Two things to fix.');
       cy.get('#arv-send-reason li').should('have.length', 1).and('contain.text', 'Record the duplicate check for');
+      cy.get('.arv-send-status').should('have.text', '1 thing left before you can send.');
       // The item goes to the check.
       cy.get('#arv-send-reason a').click();
       cy.focused().should('have.attr', 'name', `duplicate[${second}][outcome]`);
@@ -342,6 +343,7 @@ describe('Appverse review worklist', () => {
       cy.get('input[name="send_decision"]').should('be.disabled');
       cy.get(`textarea[name="duplicate[${second}][note]"]`).type('Uses containers instead of modules.');
       cy.get('#arv-send-reason').should('not.be.visible');
+      cy.get('.arv-send-status').should('have.text', 'Nothing is left. You can send the decision.');
       cy.get('input[name="send_decision"]').should('not.be.disabled');
 
       cy.get('input[name="preview_email"]').click();
