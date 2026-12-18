@@ -312,6 +312,22 @@ class HubPreprocessTest extends KernelTestBase {
   }
 
   /**
+   * The sentence under the badges does not say Live when the badge does not.
+   */
+  public function testSentenceAgreesWithTheCatalogBadge(): void {
+    $repo = $this->ownRepo(['title' => 'Mine', 'moderation_state' => 'published']);
+    $this->makeApp($repo, ['title' => 'a', 'subpath' => 'a', 'moderation_state' => 'draft']);
+    $hub = _ood_software_build_hub_row($repo);
+    $this->assertSame('Not live', $hub['catalog'][0]['label']);
+    $this->assertStringNotContainsString('Live in the Appverse catalog', $this->renderCard($repo));
+
+    // A live repo with a live app still says so.
+    $live = $this->ownRepo(['title' => 'Other', 'moderation_state' => 'published']);
+    $this->makeApp($live, ['title' => 'b', 'subpath' => 'b', 'moderation_state' => 'published']);
+    $this->assertStringContainsString('Live in the Appverse catalog', $this->renderCard($live));
+  }
+
+  /**
    * A contributor never learns anything about the automated check.
    */
   public function testContributorCardNeverMentionsTheCheck(): void {
