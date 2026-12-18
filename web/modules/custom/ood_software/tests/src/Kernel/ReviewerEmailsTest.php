@@ -329,8 +329,10 @@ class ReviewerEmailsTest extends KernelTestBase {
       ood_software_mail($key, $message, ['node' => $repo, 'reason' => 'it broke', 'tag' => 'v2.0', 'can_open_queue' => FALSE]);
       $body = implode("\n", array_map('strval', $message['body']));
       $this->assertStringNotContainsString('manage-repos', $body, $key);
-      $this->assertStringContainsString('You will get an email when the review is ready to open.', $body, $key);
+      // A failed check has no review coming, so it promises no email.
+      $this->assertSame($key !== 'review_run_failed', str_contains($body, 'You will get an email when the review is ready to open.'), $key);
       $this->assertStringNotContainsString('use Recheck', $body, $key);
+      $this->assertStringNotContainsString('project manager can run', $body, $key);
     }
   }
 

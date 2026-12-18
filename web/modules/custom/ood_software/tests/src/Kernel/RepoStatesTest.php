@@ -370,6 +370,12 @@ class RepoStatesTest extends KernelTestBase {
     $this->assertSame('accepted', $this->states($repo)['review']);
     $this->assertTrue($this->states($repo)['ready_to_publish']);
     $this->assertFalse($this->service()->isDecided($repo));
+
+    // An accepted repo that is published is finished.
+    [$live, $apps] = $this->repo('published', ['published']);
+    $this->review($live, $apps, ['accept'], ['moderation_state' => 'published']);
+    $this->assertSame('accepted', $this->states($live)['review']);
+    $this->assertTrue($this->service()->isDecided($live));
   }
 
   /**

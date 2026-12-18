@@ -2216,13 +2216,17 @@ function ood_software_mail(string $key, array &$message, array $params): void {
       // Recheck is on Manage Repos, which only some recipients can open.
       $message['body'][] = $canOpenQueue
         ? t('<p>Fix the cause, then use Recheck on the repo. There is no review by hand.</p>')
-        : t('<p>Once the cause is fixed, an Appverse project manager can run the check again. There is no review by hand.</p>');
+        : t('<p>Once the cause is fixed, the check has to be run again. There is no review by hand.</p>');
       if (!empty($params['run_id'])) {
         $message['body'][] = t('<p>The run log: <a href=":url">:url</a></p>', [
           ':url' => sprintf('https://github.com/%s/actions/runs/%d', \Drupal\ood_software\Service\AppverseReviewService::REVIEW_REPO, (int) $params['run_id']),
         ]);
       }
-      $message['body'][] = _ood_software_review_link($node, $canOpenQueue);
+      // No review is on its way after a failure, so someone who cannot open
+      // Manage Repos gets a link only when there is a review to open.
+      if ($canOpenQueue || _ood_software_review_target($node)['review']) {
+        $message['body'][] = _ood_software_review_link($node, $canOpenQueue);
+      }
       break;
 
     case 'review_assigned':
