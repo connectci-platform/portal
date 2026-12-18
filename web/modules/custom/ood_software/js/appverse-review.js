@@ -294,8 +294,11 @@
       once('arv-send', '.arv-page .arv-send', context).forEach((button) => {
         const form = button.form;
         const labels = JSON.parse(button.dataset.labels || '{}');
-        const reasons = JSON.parse(button.dataset.reasons || '{}');
+        const { apps = {}, texts = {} } = JSON.parse(button.dataset.checklist || '{}');
+        const preview = form.querySelector('.arv-preview');
+        let shown = null;
         const reason = document.getElementById(button.getAttribute('aria-describedby'));
+        const status = form.querySelector('.arv-send-status');
         const selects = form.querySelectorAll('select[name^="conclusion["]');
         const response = form.querySelector('textarea[name="response"]');
         const order = ['accept', 'accept_with_suggestions', 'request_changes', 'reject'];
@@ -324,24 +327,66 @@
               .map((d) => labels.count[d].replace('@count', decided.filter((v) => v === d).length));
             setLabel(labels.mixed.replace('@summary', parts.join(', ')));
           }
-          let why = '';
-          if (decided.length < chosen.length || chosen.length === 0) {
-            why = reasons.undecided;
-          }
-          else if (distinct.some((d) => d !== 'accept') && (!response || response.value.trim() === '')) {
-            why = reasons.response;
-          }
-          // An app being accepted needs its duplicate check recorded (A4).
-          else if (Array.from(selects).some((s) => {
+          // What is left, in SendChecklist::missing()'s order and words.
+          const items = [];
+          const add = (target, key, app) => items.push({ target, text: texts[key].replace('@app', app) });
+          const each = (callback) => selects.forEach((s) => {
             const pid = (s.name.match(/^conclusion\[(\d+)\]$/) || [])[1];
-            return ['accept', 'accept_with_suggestions'].includes(s.value)
-              && pid && !form.querySelector(`input[name="duplicate[${pid}][outcome]"]:checked`);
-          })) {
-            why = reasons.duplicate;
+            if (apps[pid]) {
+              callback(pid, apps[pid], s.value);
+            }
+          });
+          each((pid, app, decision) => {
+            if (!order.includes(decision)) {
+              add(`decision-${pid}`, 'decision', app.name);
+            }
+          });
+          if (distinct.some((d) => d !== 'accept') && (!response || response.value.trim() === '')) {
+            add('arv-response', 'response', '');
           }
-          button.disabled = why !== '';
-          if (reason) {
-            reason.textContent = why;
+          each((pid, app, decision) => {
+            const checked = form.querySelector(`input[name="duplicate[${pid}][outcome]"]:checked`);
+            const note = form.querySelector(`textarea[name="duplicate[${pid}][note]"]`);
+            if (!checked) {
+              if (['accept', 'accept_with_suggestions'].includes(decision)) {
+                add(`duplicate-${pid}`, app.backed ? 'duplicate' : 'duplicate_rationale', app.name);
+              }
+              return;
+            }
+            const needed = checked.value !== 'none' || (!app.backed && !app.kept);
+            if (needed && (!note || note.value.trim() === '')) {
+              add(`duplicate-${pid}`, 'rationale', app.name);
+            }
+          });
+          const undecided = selects.length === 0 || decided.length < chosen.length;
+          button.disabled = items.length > 0 || undecided;
+          if (preview) {
+            preview.disabled = undecided;
+          }
+          // Redrawn only when it changes, so a link keeps its focus.
+          const key = JSON.stringify(items);
+          if (reason && selects.length && key !== shown) {
+            // Not on the first pass, which only draws what the page has.
+            if (status && shown !== null) {
+              status.textContent = items.length
+                ? Drupal.formatPlural(items.length, '1 thing left before you can send.', '@count things left before you can send.')
+                : Drupal.t('Nothing is left. You can send the decision.');
+            }
+            shown = key;
+            let list = reason.querySelector('ul');
+            if (!list) {
+              list = document.createElement('ul');
+              reason.append(list);
+            }
+            list.replaceChildren(...items.map(({ target, text }) => {
+              const item = document.createElement('li');
+              const link = document.createElement('a');
+              link.href = `#${target}`;
+              link.textContent = text;
+              item.append(link);
+              return item;
+            }));
+            reason.hidden = items.length === 0;
           }
         };
         selects.forEach((s) => s.addEventListener('change', update));
@@ -349,6 +394,29 @@
           response.addEventListener('input', update);
         }
         form.querySelectorAll('input[name^="duplicate["]').forEach((r) => r.addEventListener('change', update));
+        form.querySelectorAll('textarea[name^="duplicate["]').forEach((n) => n.addEventListener('input', update));
+        // An item goes to its field, opening whatever it is folded in.
+        if (reason) {
+          reason.addEventListener('click', (event) => {
+            const link = event.target.closest('a[href^="#"]');
+            const target = link && document.getElementById(link.getAttribute('href').slice(1));
+            if (!target) {
+              return;
+            }
+            event.preventDefault();
+            for (let fold = target.closest('details'); fold; fold = fold.parentElement && fold.parentElement.closest('details')) {
+              fold.open = true;
+            }
+            const fields = Array.from(target.querySelectorAll('select, textarea, input:not([type="hidden"])')).filter((f) => f.offsetParent !== null);
+            // The rationale is what is missing once an outcome is chosen.
+            const chosen = target.querySelector('input[type="radio"]:checked');
+            const field = (chosen && fields.find((f) => f.tagName === 'TEXTAREA')) || fields[0] || target.querySelector('button, input[type="submit"]');
+            target.scrollIntoView({ block: 'center' });
+            if (field) {
+              field.focus({ preventScroll: true });
+            }
+          });
+        }
         // The server disables the button from the saved review, so after a
         // failed send it can be stale against what the reviewer posted.
         update();
