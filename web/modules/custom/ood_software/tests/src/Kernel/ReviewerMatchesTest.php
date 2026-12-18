@@ -75,6 +75,9 @@ class ReviewerMatchesTest extends KernelTestBase {
       'node.type.appverse_repo',
       'node.type.appverse_app',
       'node.type.appverse_software',
+      'node.type.appverse_review',
+      'field.storage.node.field_arv_repo',
+      'field.field.node.appverse_review.field_arv_repo',
       'workflows.workflow.appverse_editorial',
       'taxonomy.vocabulary.tags',
       'taxonomy.vocabulary.affinity_groups',
@@ -157,7 +160,7 @@ class ReviewerMatchesTest extends KernelTestBase {
    * @param \Drupal\user\UserInterface|null $assignee
    *   Who is assigned.
    */
-  protected function repo(array $software, ?UserInterface $assignee = NULL): NodeInterface {
+  protected function repo(array $software, ?UserInterface $assignee = NULL, bool $reviewed = TRUE): NodeInterface {
     $repo = Node::create([
       'type' => 'appverse_repo',
       'title' => 'example/repo',
@@ -166,6 +169,10 @@ class ReviewerMatchesTest extends KernelTestBase {
       'field_repo_assigned_reviewer' => $assignee?->id(),
     ]);
     $repo->save();
+    // Group members are offered once there is a review to open.
+    if ($reviewed) {
+      Node::create(['type' => 'appverse_review', 'title' => 'Review', 'status' => 0, 'field_arv_repo' => $repo->id()])->save();
+    }
     foreach ($software as $names) {
       $item = Node::create([
         'type' => 'appverse_software',
@@ -279,6 +286,18 @@ class ReviewerMatchesTest extends KernelTestBase {
       2 => 'bea (matches: python)',
       'group' => ['fay (matches: python, r)', 'gil (matches: python)'],
     ], $this->labels($this->repo([['python', 'r']])));
+  }
+
+  /**
+   * Before a repo has a review, the list offers nobody from the group.
+   *
+   * They cannot open Manage Repos, so there would be nothing for them to open.
+   * One who is already assigned stays selected.
+   */
+  public function testGroupWaitsForAReview(): void {
+    $fay = $this->person('fay', FALSE, ['python'], TRUE);
+    $this->assertSame(['Unassigned', 'Me'], $this->labels($this->repo([['python']], NULL, FALSE)));
+    $this->assertSame(['Unassigned', 'Me', 'fay'], $this->labels($this->repo([['python']], $fay, FALSE)));
   }
 
   /**

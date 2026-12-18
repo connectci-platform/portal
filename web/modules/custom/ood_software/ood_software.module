@@ -2155,6 +2155,8 @@ function ood_software_mail(string $key, array &$message, array $params): void {
   }
   $title = $node->label();
 
+  // Manage Repos is closed to an assignee without the permission (D8-3196).
+  $canOpenQueue = (bool) ($params['can_open_queue'] ?? TRUE);
   switch ($key) {
     case 'ready_for_review':
       $owner = $node->getOwner();
@@ -2176,7 +2178,7 @@ function ood_software_mail(string $key, array &$message, array $params): void {
         // attribute and escapes it for the visible link text.
         $message['body'][] = t('<p>Repository: <a href=":repo">:repo</a></p>', [':repo' => $repo]);
       }
-      $message['body'][] = _ood_software_review_link($node, $params['can_open_queue'] ?? TRUE);
+      $message['body'][] = _ood_software_review_link($node, $canOpenQueue);
       break;
 
     // The reviewers' emails from the canvas (appverse-planning#47).
@@ -2194,7 +2196,7 @@ function ood_software_mail(string $key, array &$message, array $params): void {
           '@title' => $title,
           '@site' => $site_name,
         ]);
-      $message['body'][] = _ood_software_review_link($node);
+      $message['body'][] = _ood_software_review_link($node, $canOpenQueue);
       break;
 
     case 'review_run_ready':
@@ -2205,25 +2207,28 @@ function ood_software_mail(string $key, array &$message, array $params): void {
         ? t('<p>The review: <a href=":url">:url</a></p>', [
           ':url' => _ood_software_mail_url(\Drupal\Core\Url::fromRoute('ood_software.review_page', ['node' => $review->id()])->toString()),
         ])
-        : _ood_software_review_link($node);
+        : _ood_software_review_link($node, $canOpenQueue);
       break;
 
     case 'review_run_failed':
       $message['subject'] = t('[@site] Automated check failed: @title', ['@site' => $site_name, '@title' => $title]);
       $message['body'][] = t('<p>The automated check for "@title" failed: @reason.</p>', ['@title' => $title, '@reason' => (string) ($params['reason'] ?? '')]);
-      $message['body'][] = t('<p>Fix the cause, then use Recheck on the repo. There is no review by hand.</p>');
+      // Recheck is on Manage Repos, which only some recipients can open.
+      $message['body'][] = $canOpenQueue
+        ? t('<p>Fix the cause, then use Recheck on the repo. There is no review by hand.</p>')
+        : t('<p>Once the cause is fixed, an Appverse project manager can run the check again. There is no review by hand.</p>');
       if (!empty($params['run_id'])) {
         $message['body'][] = t('<p>The run log: <a href=":url">:url</a></p>', [
           ':url' => sprintf('https://github.com/%s/actions/runs/%d', \Drupal\ood_software\Service\AppverseReviewService::REVIEW_REPO, (int) $params['run_id']),
         ]);
       }
-      $message['body'][] = _ood_software_review_link($node);
+      $message['body'][] = _ood_software_review_link($node, $canOpenQueue);
       break;
 
     case 'review_assigned':
       $message['subject'] = t('[@site] You are assigned to review: @title', ['@site' => $site_name, '@title' => $title]);
       $message['body'][] = t('<p>You are assigned to review "@title".</p>', ['@title' => $title]);
-      $message['body'][] = _ood_software_review_link($node, $params['can_open_queue'] ?? TRUE);
+      $message['body'][] = _ood_software_review_link($node, $canOpenQueue);
       $message['body'][] = t('<p>If you can\'t take this one on, you can turn it down and someone else will be assigned: <a href=":url">:url</a></p>', [
         ':url' => _ood_software_mail_url(Url::fromRoute('ood_software.repo_turn_down', ['node' => $node->id()])->toString()),
       ]);
@@ -2236,7 +2241,7 @@ function ood_software_mail(string $key, array &$message, array $params): void {
           '@name' => (string) ($params['by'] ?? t('The assigned reviewer')),
           '@title' => $title,
         ]);
-        $message['body'][] = _ood_software_review_link($node);
+        $message['body'][] = _ood_software_review_link($node, $canOpenQueue);
         break;
       }
       $message['subject'] = t('[@site] Needs a reviewer: @title', ['@site' => $site_name, '@title' => $title]);
@@ -2244,7 +2249,7 @@ function ood_software_mail(string $key, array &$message, array $params): void {
         '@name' => (string) ($params['by'] ?? t('The assigned reviewer')),
         '@title' => $title,
       ]);
-      $message['body'][] = _ood_software_review_link($node);
+      $message['body'][] = _ood_software_review_link($node, $canOpenQueue);
       break;
 
     case 'review_update':
@@ -2253,7 +2258,7 @@ function ood_software_mail(string $key, array &$message, array $params): void {
         '@title' => $title,
         '@tag' => (string) ($params['tag'] ?? ''),
       ]);
-      $message['body'][] = _ood_software_review_link($node);
+      $message['body'][] = _ood_software_review_link($node, $canOpenQueue);
       break;
 
     case 'needs_adjustment':
@@ -3153,15 +3158,18 @@ function _ood_software_hub_assign_picker(NodeInterface $repo): array {
       $options[] = ['value' => (string) $uid, 'label' => $label($reviewers[$uid], $matches['reviewers'][$uid] ?? NULL)];
     }
   }
+  // Group members cannot open Manage Repos, so they are offered once the repo
+  // has a review to open.
+  $offered = $assignment->hasReview($repo) ? $matches['members'] : [];
   $members = [];
-  foreach ($matches['members'] as $uid => $match) {
+  foreach ($offered as $uid => $match) {
     $members[] = ['value' => (string) $uid, 'label' => $label($match['name'], $match)];
   }
   // An assignee who is no longer a reviewer (lost the role, or blocked) still
   // has to show as the selected option: the picker is the card's only record
   // of who is assigned, and choosing Unassigned would otherwise fire no
   // change.
-  if ($assigneeUid !== NULL && !isset($reviewers[$assigneeUid]) && !isset($matches['members'][$assigneeUid])) {
+  if ($assigneeUid !== NULL && !isset($reviewers[$assigneeUid]) && !isset($offered[$assigneeUid])) {
     $options[] = ['value' => (string) $assigneeUid, 'label' => $assignee->getDisplayName()];
   }
   $select = fn (array $option): array => $option + ['selected' => $option['value'] === (string) ($assigneeUid ?? '')];

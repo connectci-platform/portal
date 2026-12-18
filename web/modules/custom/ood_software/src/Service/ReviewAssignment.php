@@ -113,13 +113,35 @@ final class ReviewAssignment {
 
   /**
    * Whether a user can be the repo's reviewer: active, and not its owner.
+   *
+   * Someone without the permission cannot open Manage Repos, so they can be
+   * assigned only once the repo has a review to open (D8-3196).
    */
   public function canBeAssigned(int $uid, NodeInterface $repo): bool {
     if ($uid <= 0 || $uid === (int) $repo->getOwnerId()) {
       return FALSE;
     }
     $user = $this->entityTypeManager->getStorage('user')->load($uid);
-    return $user instanceof UserInterface && $user->isActive() && !$user->isAnonymous();
+    return $user instanceof UserInterface && $user->isActive() && !$user->isAnonymous()
+      && ($user->hasPermission(self::PERMISSION) || $this->hasReview($repo));
+  }
+
+  /**
+   * Whether the repo has a review, whoever may view it.
+   *
+   * A review exists once a run's results are imported.
+   */
+  public function hasReview(NodeInterface $repo): bool {
+    // A site without the review type has no reviews to find.
+    if ($this->entityTypeManager->getStorage('field_storage_config')->load('node.field_arv_repo') === NULL) {
+      return FALSE;
+    }
+    return (bool) $this->entityTypeManager->getStorage('node')->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('type', 'appverse_review')
+      ->condition('field_arv_repo', $repo->id())
+      ->range(0, 1)
+      ->execute();
   }
 
   /**

@@ -362,6 +362,17 @@ class RepoStatesTest extends KernelTestBase {
   }
 
   /**
+   * An accepted repo still waiting for its Publish is not finished.
+   */
+  public function testAcceptedButNotPublishedIsNotDecided(): void {
+    [$repo, $apps] = $this->repo('ready_for_review', ['ready_for_review']);
+    $this->review($repo, $apps, ['accept_with_suggestions'], ['moderation_state' => 'in_review']);
+    $this->assertSame('accepted', $this->states($repo)['review']);
+    $this->assertTrue($this->states($repo)['ready_to_publish']);
+    $this->assertFalse($this->service()->isDecided($repo));
+  }
+
+  /**
    * The same repo once the contributor re-submits the sent-back app.
    */
   public function testResubmittingBesideAnAppReadyToPublish(): void {

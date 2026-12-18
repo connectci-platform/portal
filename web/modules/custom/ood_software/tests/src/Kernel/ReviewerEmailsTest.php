@@ -318,6 +318,23 @@ class ReviewerEmailsTest extends KernelTestBase {
   }
 
   /**
+   * No email sends someone who cannot open the queue there (D8-3196).
+   *
+   * A PM who lost the role can still be the reviewer of a repo with no review.
+   */
+  public function testNoEmailSendsSomeoneWithoutAccessToTheQueue(): void {
+    $repo = $this->makeRepo('ready_for_review');
+    foreach (self::REPO_LINK_KEYS as $key) {
+      $message = ['subject' => '', 'body' => [], 'langcode' => 'en'];
+      ood_software_mail($key, $message, ['node' => $repo, 'reason' => 'it broke', 'tag' => 'v2.0', 'can_open_queue' => FALSE]);
+      $body = implode("\n", array_map('strval', $message['body']));
+      $this->assertStringNotContainsString('manage-repos', $body, $key);
+      $this->assertStringContainsString('You will get an email when the review is ready to open.', $body, $key);
+      $this->assertStringNotContainsString('use Recheck', $body, $key);
+    }
+  }
+
+  /**
    * Turning a review down tells the reviewers who take new submissions.
    *
    * Not whoever turned it down, nor a reviewer who opted out.

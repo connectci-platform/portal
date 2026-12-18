@@ -547,6 +547,11 @@ class AssignedReviewerAccessTest extends KernelTestBase {
     $blocked->block()->save();
     $this->assertFalse($this->assignment()->canBeAssigned((int) $blocked->id(), $repo));
     $this->assertFalse($this->assignment()->canBeAssigned(0, $repo));
+    // Someone who cannot open Manage Repos has nothing to open until the repo
+    // has a review, so they wait for it (D8-3196). A PM does not.
+    $this->assertFalse($this->assignment()->canBeAssigned((int) $this->alice->id(), $repo));
+    $this->assertTrue($this->assignment()->canBeAssigned((int) $this->pm->id(), $repo));
+    $this->review($repo);
     $this->assertTrue($this->assignment()->canBeAssigned((int) $this->alice->id(), $repo));
   }
 
