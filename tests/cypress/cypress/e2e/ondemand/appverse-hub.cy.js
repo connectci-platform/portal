@@ -252,14 +252,14 @@ describe('Appverse Maintenance Hub', () => {
         // Header icon affordances exist on the first card. (The catalog icon
         // was dropped as redundant — the card title links to the catalog — so
         // github is the header link; resync sits with the lifecycle actions;
-        // the submitted date is shown as text, not an icon.)
+        // the date it was added is shown as text, not an icon.)
         cy.get('.appverse-hub-card').first().within(() => {
           // In the Actions menu, so present in the DOM but not visible until
           // the menu opens (appverse-planning#55).
           cy.get('.appverse-hub-card__cell--actions .bi-arrow-clockwise').should('exist');
           cy.get('.bi-github').should('exist');
-          cy.get('.appverse-hub-card__submitted').should('exist')
-            .invoke('text').should('match', /^\s*Submitted/);
+          cy.get('.appverse-hub-card__added').should('exist')
+            .invoke('text').should('match', /^\s*Added/);
         });
         // Admin owner block: a persona link on the first owner-bearing card,
         // and a mailto on some owner card. The email link is conditional on
@@ -268,7 +268,7 @@ describe('Appverse Maintenance Hub', () => {
         cy.get('.appverse-hub-card').filter(':has(.appverse-hub-card__owner)').first()
           .find('.appverse-hub-card__owner')
           .should('have.attr', 'href').and('match', /^\/community-persona\/\d+$/);
-        cy.get('.appverse-hub-card__cell--owner a[href^="mailto:"]').should('exist');
+        cy.get('.appverse-hub-card__menu a[href^="mailto:"]').should('exist');
       });
     });
 

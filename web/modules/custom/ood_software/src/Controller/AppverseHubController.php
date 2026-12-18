@@ -20,7 +20,6 @@ use Symfony\Component\HttpFoundation\RequestStack;
 use Drupal\node\NodeInterface;
 use Drupal\user\UserInterface;
 use Drupal\ood_software\Service\AppverseReviewService;
-use Drupal\ood_software\Service\AppverseStates;
 use Drupal\ood_software\Service\RepoSyncService;
 use Drupal\ood_software\Service\RepoMemberApps;
 use Drupal\ood_software\Service\RepoNotificationService;
@@ -926,8 +925,7 @@ final class AppverseHubController extends ControllerBase {
       'latest_review' => $reviewId,
       'latest_review_url' => $reviewUrl,
       'detail_label' => RepoStates::detailLabel($states, $status, $inFlight),
-      'review_label' => AppverseStates::reviewLabel($states['review']),
-      'review_modifier' => AppverseStates::modifier($states['review']),
+      'review_badges' => RepoStates::badges($states, 'review'),
       'review_url' => $reviewUrl,
     ]);
     $response->headers->set('Cache-Control', 'no-store');

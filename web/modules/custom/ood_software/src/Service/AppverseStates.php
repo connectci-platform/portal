@@ -36,6 +36,21 @@ final class AppverseStates {
   ];
 
   /**
+   * The order a monorepo's card counts its apps in: what needs work first.
+   */
+  const CARD_ORDER = [
+    self::CHANGES_REQUESTED,
+    self::DECLINED,
+    self::IN_REVIEW,
+    self::NOT_SUBMITTED,
+    self::NOT_REVIEWED,
+    self::ACCEPTED,
+    self::NOT_LIVE,
+    self::ARCHIVED,
+    self::LIVE,
+  ];
+
+  /**
    * Whether the public can find it.
    *
    * @param string $state
@@ -156,6 +171,24 @@ final class AppverseStates {
       self::NOT_REVIEWED => t('Not reviewed'),
       default => '',
     };
+  }
+
+  /**
+   * A label with the number of a monorepo's apps it covers.
+   *
+   * @param string $label
+   *   A catalogLabel() or reviewLabel().
+   * @param int $count
+   *   How many apps have it; 0 when it is about the repo itself.
+   * @param int $total
+   *   How many apps there are.
+   */
+  public static function countedLabel(string $label, int $count, int $total): string {
+    if ($count === 0) {
+      return $label;
+    }
+    $args = ['@count' => $count, '@label' => mb_strtolower($label)];
+    return (string) ($count === $total ? t('All @count @label', $args) : t('@count @label', $args));
   }
 
   /**

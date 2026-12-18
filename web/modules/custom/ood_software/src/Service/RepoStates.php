@@ -16,9 +16,9 @@ use Drupal\node\NodeInterface;
 final class RepoStates {
 
   /**
-   * Where the Review values of every repo are cached.
+   * Where the values every repo's card shows are cached.
    */
-  const CACHE_ID = 'ood_software:repo_review_values';
+  const CACHE_ID = 'ood_software:repo_shown_values';
 
   public function __construct(
     protected EntityTypeManagerInterface $entityTypeManager,
@@ -34,11 +34,13 @@ final class RepoStates {
    * @param \Drupal\node\NodeInterface[]|null $reviews
    *   Its reviews, newest first, when the caller has loaded them.
    *
-   * @return array{catalog: string, review: string, detail: string|null, count: int, total: int, round: int, ready_to_publish: bool, apps: array<int, array{catalog: string, review: string}>}
+   * @return array{catalog: string, review: string, detail: string|null, shown: array{catalog: array<string, int>, review: array<string, int>}, round: int, ready_to_publish: bool, apps: array<int, array{catalog: string, review: string}>}
    *   - catalog, review: AppverseStates values.
    *   - detail: an AppverseStates::detailLabel() key, for reviewers only.
-   *   - count, total: how many of the apps the review value covers, when they
-   *     were decided differently; else both 0.
+   *   - shown: the values the card shows, what needs work first, each with
+   *     the number of apps that have it. A monorepo's card counts its apps. A
+   *     value with 0 is not counted: the repo has at most one app, or none
+   *     of its apps has the repo's own value.
    *   - round: 1 for a first submission.
    *   - ready_to_publish: an accepted app is waiting for a reviewer's Publish.
    *   - apps: the apps' own values, by nid.
@@ -75,15 +77,18 @@ final class RepoStates {
       ];
     }
 
-    $values = array_column($apps, 'review');
-    $count = count(array_unique($values)) > 1 ? count(array_keys($values, $review, TRUE)) : 0;
+    $catalog = AppverseStates::catalog((string) ($repo->get('moderation_state')->value ?? 'draft'), $published);
     $sentBack = $facts['sent_back_count'];
     return [
-      'catalog' => AppverseStates::catalog((string) ($repo->get('moderation_state')->value ?? 'draft'), $published),
+      'catalog' => $catalog,
       'review' => $review,
       'detail' => AppverseStates::detail($review, $facts['run_status'], $facts['review_started'], $facts['ready_to_publish'], $facts['new_report']),
-      'count' => $count,
-      'total' => $count ? count($values) : 0,
+      'shown' => [
+        // A live repo can be found only through its live apps. Any other
+        // repo is out of the catalog whatever its apps say.
+        'catalog' => $catalog === AppverseStates::LIVE ? self::tally($catalog, array_column($apps, 'catalog'), TRUE) : [$catalog => 0],
+        'review' => self::tally($review, array_column($apps, 'review')),
+      ],
       // Each time it was sent back ended a round. Changes requested is the end
       // of the latest one; anything else is the round after.
       'round' => $review === AppverseStates::CHANGES_REQUESTED ? max(1, $sentBack) : $sentBack + 1,
@@ -97,6 +102,57 @@ final class RepoStates {
    */
   public function isDecided(NodeInterface $repo): bool {
     return in_array($this->forRepo($repo)['review'], [AppverseStates::ACCEPTED, AppverseStates::DECLINED], TRUE);
+  }
+
+  /**
+   * Counts a monorepo's apps under each value.
+   *
+   * @param string $own
+   *   The repo's own value.
+   * @param string[] $values
+   *   Its apps' values.
+   * @param bool $appsDecide
+   *   Whether the apps' values stand even when none of them is the repo's.
+   *
+   * @return array<string, int>
+   *   Value => number of apps, in AppverseStates::CARD_ORDER.
+   */
+  protected static function tally(string $own, array $values, bool $appsDecide = FALSE): array {
+    if ($appsDecide && count($values) === 1) {
+      // One app is not counted, but it still decides.
+      return [reset($values) => 0];
+    }
+    if (count($values) < 2 || (!$appsDecide && !in_array($own, $values, TRUE))) {
+      return [$own => 0];
+    }
+    $counts = array_count_values($values);
+    $order = array_flip(AppverseStates::CARD_ORDER);
+    uksort($counts, static fn (string $a, string $b): int => $order[$a] <=> $order[$b]);
+    return $counts;
+  }
+
+  /**
+   * The badges a card shows for In catalog or Review.
+   *
+   * @param array<string, mixed> $states
+   *   What forRepo() returned.
+   * @param string $kind
+   *   'catalog' or 'review'.
+   *
+   * @return array<int, array{key: string, label: string, modifier: string}>
+   *   One badge per value, counted for a monorepo.
+   */
+  public static function badges(array $states, string $kind): array {
+    $badges = [];
+    foreach ($states['shown'][$kind] as $value => $count) {
+      $label = $kind === 'catalog' ? AppverseStates::catalogLabel($value) : AppverseStates::reviewLabel($value);
+      $badges[] = [
+        'key' => $value,
+        'label' => AppverseStates::countedLabel($label, $count, count($states['apps'])),
+        'modifier' => AppverseStates::modifier($value),
+      ];
+    }
+    return $badges;
   }
 
   /**
@@ -127,9 +183,37 @@ final class RepoStates {
    *   The repo nids, ascending.
    */
   public function idsWithReview(array $values): array {
+    return $this->idsShowing('review', $values);
+  }
+
+  /**
+   * The repos whose card shows one of these In catalog values.
+   *
+   * @param string[] $values
+   *   AppverseStates In catalog values.
+   *
+   * @return int[]
+   *   The repo nids, ascending.
+   */
+  public function idsWithCatalog(array $values): array {
+    return $this->idsShowing('catalog', $values);
+  }
+
+  /**
+   * The repos that show one of these values.
+   *
+   * @param string $kind
+   *   'catalog' or 'review'.
+   * @param string[] $values
+   *   The values.
+   *
+   * @return int[]
+   *   The repo nids, ascending.
+   */
+  protected function idsShowing(string $kind, array $values): array {
     $ids = [];
-    foreach ($this->reviewValues() as $nid => $shown) {
-      if (array_intersect($shown, $values) !== []) {
+    foreach ($this->shownValues() as $nid => $shown) {
+      if (array_intersect($shown[$kind], $values) !== []) {
         $ids[] = $nid;
       }
     }
@@ -137,12 +221,12 @@ final class RepoStates {
   }
 
   /**
-   * Every repo's shown Review values, cached until a repo, app or review saves.
+   * The values every repo shows, cached until a repo, app or review saves.
    *
-   * @return array<int, string[]>
+   * @return array<int, array{catalog: string[], review: string[]}>
    *   Repo nid => values.
    */
-  protected function reviewValues(): array {
+  protected function shownValues(): array {
     $cached = $this->cache->get(self::CACHE_ID);
     if ($cached !== FALSE && is_array($cached->data)) {
       return $cached->data;
@@ -166,7 +250,10 @@ final class RepoStates {
       $states = $this->forRepo($repo, $reviews[$nid] ?? []);
       // A single app has no row of its own; its card speaks for both.
       $rows = count($states['apps']) > 1 ? array_column($states['apps'], 'review') : [];
-      $map[(int) $nid] = array_values(array_unique([$states['review'], ...$rows]));
+      $map[(int) $nid] = [
+        'catalog' => array_keys($states['shown']['catalog']),
+        'review' => array_values(array_unique([$states['review'], ...$rows])),
+      ];
     }
     $this->cache->set(self::CACHE_ID, $map, CacheBackendInterface::CACHE_PERMANENT, [
       'node_list:appverse_repo',

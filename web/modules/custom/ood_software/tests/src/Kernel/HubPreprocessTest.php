@@ -196,8 +196,8 @@ class HubPreprocessTest extends KernelTestBase {
     // No alias yet, so the share route cannot resolve it: hash catalog URL.
     $this->assertSame('/appverse#/repo/' . $repo->id(), $hub['catalog_url']);
     $this->assertSame('published', $hub['moderation_state']);
-    $this->assertSame('success', $hub['catalog']['modifier']);
-    $this->assertSame('Live', $hub['catalog']['label']);
+    $this->assertSame('success', $hub['catalog'][0]['modifier']);
+    $this->assertSame('Live', $hub['catalog'][0]['label']);
   }
 
   /**
@@ -231,17 +231,25 @@ class HubPreprocessTest extends KernelTestBase {
   }
 
   /**
-   * Submitted date comes from the repo's created time, not last_synced.
+   * The card shows the day the repo, or the oldest of its apps, was added.
+   *
+   * Apps listed before repos existed kept their own dates when their repos
+   * were made for them.
    */
-  public function testSubmittedDateComesFromCreatedTime(): void {
-    $repo = $this->makeRepo(['title' => 'Submitted Repo']);
+  public function testAddedDateIsTheOldestOfTheRepoAndItsApps(): void {
+    $format = static fn (int $time): string => \Drupal::service('date.formatter')->format($time, 'custom', 'M j, Y');
+    $repo = $this->makeRepo(['title' => 'Old']);
     $repo->setCreatedTime(1700000000)->save();
+    $this->assertSame($format(1700000000), _ood_software_build_hub_row($repo)['added']);
 
-    $hub = _ood_software_build_hub_row($repo);
-
-    $expected = \Drupal::service('date.formatter')->format(1700000000, 'custom', 'M j, Y g:i A');
-    $this->assertSame($expected, $hub['submitted']);
-    $this->assertArrayNotHasKey('last_synced', $hub);
+    $this->makeApp($repo, ['title' => 'a', 'subpath' => 'a']);
+    // The apps are remembered for the length of a request.
+    drupal_static_reset('_ood_software_hub_member_apps');
+    $this->assertSame($format(1700000000), _ood_software_build_hub_row($repo)['added'], 'A newer app changes nothing.');
+    $this->makeApp($repo, ['title' => 'b', 'subpath' => 'b'])->setCreatedTime(1600000000)->setSyncing(TRUE)->save();
+    drupal_static_reset('_ood_software_hub_member_apps');
+    $this->assertSame($format(1600000000), _ood_software_build_hub_row($repo)['added']);
+    $this->assertStringContainsString('Added ' . $format(1600000000), $this->renderCard($repo));
   }
 
   /**
@@ -258,8 +266,8 @@ class HubPreprocessTest extends KernelTestBase {
     ];
     foreach ($expected as $state => [$catalog, $review]) {
       $hub = _ood_software_build_hub_row($this->makeRepo(['title' => $state, 'moderation_state' => $state]));
-      $this->assertSame($catalog, array_values($hub['catalog']), "In catalog for $state");
-      $this->assertSame($review, array_values($hub['review_state']), "Review for $state");
+      $this->assertSame($catalog, array_values($hub['catalog'][0]), "In catalog for $state");
+      $this->assertSame($review, array_values($hub['review_state'][0]), "Review for $state");
     }
   }
 
@@ -293,6 +301,17 @@ class HubPreprocessTest extends KernelTestBase {
   }
 
   /**
+   * Two badges side by side read as a list, not as one run of words.
+   */
+  public function testBadgesAreSeparatedForScreenReaders(): void {
+    $repo = $this->ownRepo(['title' => 'Mine', 'moderation_state' => 'published']);
+    $this->makeApp($repo, ['title' => 'a', 'subpath' => 'a', 'moderation_state' => 'published']);
+    $this->makeApp($repo, ['title' => 'b', 'subpath' => 'b', 'moderation_state' => 'draft']);
+    $text = (string) preg_replace('/\s+/', ' ', strip_tags($this->renderCard($repo)));
+    $this->assertMatchesRegularExpression('/1 not live, 1 live/', $text);
+  }
+
+  /**
    * A contributor never learns anything about the automated check.
    */
   public function testContributorCardNeverMentionsTheCheck(): void {
@@ -306,10 +325,10 @@ class HubPreprocessTest extends KernelTestBase {
       $repo->setSyncing(TRUE)->save();
 
       $hub = _ood_software_build_hub_row($repo);
-      $this->assertSame('In review', $hub['review_state']['label']);
+      $this->assertSame('All 2 in review', $hub['review_state'][0]['label']);
       $this->assertSame('', $hub['review_detail']);
       $html = $this->renderCard($repo);
-      $this->assertStringContainsString('In review', $html);
+      $this->assertStringContainsString('All 2 in review', $html);
       foreach (['queued', 'running', 'failed', 'waiting for a reviewer', 'data-review-step', 'data-review-value'] as $leak) {
         $this->assertStringNotContainsString($leak, $html, "$leak with a $status check");
       }
@@ -341,7 +360,7 @@ class HubPreprocessTest extends KernelTestBase {
     $repo->setSyncing(TRUE)->save();
 
     $hub = _ood_software_build_hub_row($repo);
-    $this->assertSame('Accepted', $hub['review_state']['label']);
+    $this->assertSame('Accepted', $hub['review_state'][0]['label']);
     $this->assertSame('Live in the Appverse catalog.', $hub['progress_sentence']);
   }
 
@@ -355,21 +374,37 @@ class HubPreprocessTest extends KernelTestBase {
     $repo->set('field_review_dispatched_at', \Drupal::time()->getCurrentTime());
     $repo->setSyncing(TRUE)->save();
     $hub = _ood_software_build_hub_row($repo);
-    $this->assertSame('Not reviewed', $hub['review_state']['label']);
+    $this->assertSame('Not reviewed', $hub['review_state'][0]['label']);
     $this->assertSame('automated check running', $hub['review_detail']);
   }
 
   /**
-   * A mixed card says how many apps its value covers.
+   * A mixed card counts its apps under each value, what needs work first.
    */
-  public function testCardCountsTheAppsItsValueCovers(): void {
+  public function testCardCountsItsApps(): void {
     $repo = $this->makeRepo();
     $this->makeApp($repo, ['title' => 'a', 'subpath' => 'a']);
     $this->makeApp($repo, ['title' => 'b', 'subpath' => 'b', 'moderation_state' => 'needs_adjustment']);
     $hub = _ood_software_build_hub_row($repo);
-    $this->assertSame('Changes requested', $hub['review_state']['label']);
-    $this->assertSame('1 of 2 apps', (string) $hub['review_note']);
-    $this->assertStringContainsString('(1 of 2 apps)', $this->renderCard($repo));
+    $this->assertSame(['1 changes requested', '1 not reviewed'], array_column($hub['review_state'], 'label'));
+    $this->assertSame(['1 not live', '1 live'], array_column($hub['catalog'], 'label'));
+    $this->assertSame(['b', 'a'], array_column($hub['apps'], 'title'));
+    $html = $this->renderCard($repo);
+    $this->assertStringContainsString('1 changes requested', $html);
+    $this->assertStringContainsString('1 not live', $html);
+  }
+
+  /**
+   * A reviewer writes to the contributor from the Actions menu.
+   */
+  public function testOwnerEmailIsInTheMenu(): void {
+    $owner = $this->createUser(['access content'], 'owner');
+    $this->beReviewer();
+    $repo = $this->makeRepo();
+    $repo->setOwnerId($owner->id())->setSyncing(TRUE)->save();
+    $html = $this->renderCard($repo);
+    $this->assertMatchesRegularExpression('#class="dropdown-item" href="mailto:' . preg_quote((string) $owner->getEmail(), '#') . '"#', $html);
+    $this->assertSame(1, substr_count($html, 'mailto:'));
   }
 
   /**
@@ -411,7 +446,7 @@ class HubPreprocessTest extends KernelTestBase {
     $repo = Node::load($repo->id());
     $this->assertInstanceOf(NodeInterface::class, $repo);
     $hub = _ood_software_build_hub_row($repo);
-    $this->assertSame('Not live', $hub['catalog']['label']);
+    $this->assertSame('Not live', $hub['catalog'][0]['label']);
     $this->assertSame('It was live and has been unpublished. Only an admin can publish it again.', (string) $hub['catalog_hint']);
     $this->assertStringContainsString('Only an admin can publish it again.', $this->renderCard($repo));
   }

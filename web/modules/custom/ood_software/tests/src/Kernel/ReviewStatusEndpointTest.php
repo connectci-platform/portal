@@ -210,7 +210,7 @@ class ReviewStatusEndpointTest extends KernelTestBase {
     $this->setCurrentUser($this->reviewer);
     $response = $this->get((int) $repo->id());
     $body = $this->json($response);
-    $keys = ['in_flight', 'status', 'latest_review', 'latest_review_url', 'detail_label', 'review_label', 'review_modifier', 'review_url'];
+    $keys = ['in_flight', 'status', 'latest_review', 'latest_review_url', 'detail_label', 'review_badges', 'review_url'];
     $this->assertEqualsCanonicalizing($keys, array_keys($body));
     $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
   }
@@ -237,8 +237,8 @@ class ReviewStatusEndpointTest extends KernelTestBase {
     $this->assertNull($body['latest_review']);
     $this->assertNull($body['review_url']);
     $this->assertSame('automated check queued', $body['detail_label']);
-    $this->assertSame('In review', $body['review_label']);
-    $this->assertSame('warning', $body['review_modifier']);
+    $this->assertSame(['In review'], array_column($body['review_badges'], 'label'));
+    $this->assertSame('warning', $body['review_badges'][0]['modifier']);
   }
 
   /**

@@ -299,123 +299,82 @@ header:has(> .appverse-hub-add-repo) {
   }
 }
 
-/* Redesigned hub card header: a CSS grid with SHARED column tracks so the
-   fields line up vertically across every card. Title flexes; the data columns
-   have fixed widths so column N is the same x-position on every row.
-   Columns: title | status | submitted | github | owner | actions. */
-.appverse-hub-card__header {
+/* Three columns: what it is, where it stands, what you can do. The last two
+   are fixed, so they start at the same place on every card. */
+.appverse-hub-card__main {
   display: grid;
-  /* FIXED column widths (no `auto`). Each card header is its own grid
-     container, so `auto`/content-sized tracks would size per-card and the
-     columns wouldn't line up between cards. Fixed tracks make every card's
-     grid identical, so e.g. the status badge starts at the same x on every
-     row regardless of label length ("Draft" vs "Published"). */
-  grid-template-columns:
-    minmax(12rem, 1fr)   /* title (the only flexible track) */
-    9rem                 /* submitted date */
-    4.5rem               /* github + re-sync */
-    12rem                /* owner (blank on own hub) */
-    9rem                 /* status (badges wrap onto more lines) */
-    12.5rem;             /* actions: one labelled button plus the Actions menu.
-                            The fixed tracks already total more than the card
-                            is wide, so widening this one pushes the actions
-                            past the viewport and gives the page a horizontal
-                            scrollbar. The button labels are kept short enough
-                            to fit instead. */
-  align-items: center;
-  column-gap: 1.25rem;
-  row-gap: 0.5rem;
+  grid-template-columns: minmax(0, 1fr) 18.5rem 15rem;
+  gap: 0.75rem 2rem;
+  align-items: start;
 }
-.appverse-hub-card__cell {
+.appverse-hub-card__about { min-width: 0; }
+.appverse-hub-card__heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.25rem 0.5rem;
+}
+.appverse-hub-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+  margin: 0.2rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+  color: #545860;
+}
+.appverse-hub-card__meta li { margin: 0; padding: 0; }
+.appverse-hub-card__meta li + li::before {
+  content: "·" / "";
+  margin-right: 0.5rem;
+}
+.appverse-hub-card__meta a { color: #232323; text-decoration: underline; }
+.appverse-hub-card__added { cursor: help; }
+.appverse-hub-card__cell--actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
   min-width: 0;
 }
-/* Keep the submitted cell's timestamp packed to the LEFT of its track so it
-   doesn't ride the column's right edge up against the GitHub icon in the
-   next column. This makes the spacing read the same on monorepo and
-   single-app cards. */
-.appverse-hub-card__cell--submitted { justify-content: flex-start; }
-.appverse-hub-card__cell--actions { justify-content: flex-end; }
-/* The status and actions tracks are fixed, but their contents are not: up to
-   four badges, and two or three labelled action buttons. Unwrapped, the badges
-   ran right and the right-aligned actions ran left, on top of each other. Let
-   both wrap inside their own track instead. */
-.appverse-hub-card__cell--status,
-.appverse-hub-card__cell--actions {
+.appverse-hub-card__buttons {
+  display: flex;
   flex-wrap: wrap;
-  row-gap: 0.25rem;
+  gap: 0.5rem;
 }
-.appverse-hub-card__cell--status .badge {
-  white-space: nowrap;
+/* Open review and Actions share the column's width. A longer action, such as
+   Run automated check, takes a line of its own. */
+.appverse-hub-card__buttons > * {
+  flex: 1 1 auto;
+  max-width: 100%;
 }
-.appverse-hub-card__submitted {
-  font-size: 0.875rem;
-  color: #555;
+.appverse-hub-card__buttons .appverse-hub-card__action-btn {
+  justify-content: center;
+  white-space: normal;
+  width: 100%;
+  min-height: 2.25rem;
 }
+/* Sized by its words, so the menu fits beside it when there is room. */
+.appverse-hub-card__buttons > .appverse-hub-card__action-btn { width: auto; }
 
-/* Below the md breakpoint the grid would crush. The card reads top to bottom
-   instead: the title, then one line of who and when (submitted date, GitHub,
-   maintainer), any badges, and the actions in a row. Labelling each cell
-   ("Source", "Maintainer") made a short card into a long form, so the cells
-   carry their own meaning: the date says "Submitted", the GitHub mark is a
-   link, and the maintainer is a named link. */
+/* Tablet: the name on its own line, the other two side by side under it. */
+@media (max-width: 991px) {
+  .appverse-hub-card__main { grid-template-columns: minmax(0, 1fr) 15rem; }
+  .appverse-hub-card__about { grid-column: 1 / -1; }
+}
+/* Phone: one column, and touch-sized buttons. */
+@media (max-width: 600px) {
+  .appverse-hub-card__main { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 768px) {
-  .appverse-hub-card__header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.25rem 0.75rem;
-  }
-  .appverse-hub-card__cell--title,
-  .appverse-hub-card__cell--status,
-  .appverse-hub-card__cell--actions {
-    flex: 0 0 100%;
-  }
-  .appverse-hub-card__cell--actions {
-    justify-content: flex-start;
-    margin-top: 0.5rem;
-  }
-  .appverse-hub-card__submitted { white-space: normal; }
-
-  /* An empty cell would leave a gap in the meta line or an empty row. */
-  .appverse-hub-card__cell--submitted:not(:has(span)),
-  .appverse-hub-card__cell--github:not(:has(a, button)),
-  .appverse-hub-card__cell--owner:not(:has(a)),
-  .appverse-hub-card__cell--status:not(:has(.badge)),
-  .appverse-hub-card__cell--actions:not(:has(a, button)) {
-    display: none;
-  }
-
-  /* Bigger tap targets on touch-sized screens: the 2rem icon buttons are below
-     the ~44px comfortable-touch minimum. The labelled buttons are already wide
-     enough, so they only need the height. */
   .appverse-hub-card__icon-btn {
     width: 2.75rem;
     height: 2.75rem;
   }
-  .appverse-hub-card__action-btn,
+  .appverse-hub-card__buttons .appverse-hub-card__action-btn,
   .appverse-hub-card__menu .dropdown-item {
     min-height: 2.75rem;
   }
-}
-.appverse-hub-card__owner {
-  font-weight: 600;
-  color: #c91235; /* appverse-red — brand link color */
-  text-decoration: none;
-  /* Truncate a long owner name so it stays within the fixed owner track
-     instead of overflowing into the status column and colliding with the
-     badge. The envelope icon that follows keeps its space. */
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.appverse-hub-card__owner:hover { text-decoration: underline; }
-/* The email icon must not shrink when the name truncates. */
-.appverse-hub-card__cell--owner .appverse-hub-card__icon-btn {
-  flex-shrink: 0;
 }
 
 /* Icon buttons (links and form submits share one look). */
@@ -437,7 +396,7 @@ header:has(> .appverse-hub-add-repo) {
 /* Icon-only controls carry no text, so a visible focus ring is required for
    keyboard users (Bootstrap suppresses the UA default outline). */
 .appverse-hub-card__icon-btn:focus-visible,
-.appverse-hub-card__owner:focus-visible,
+.appverse-hub-card__meta a:focus-visible,
 .appverse-hub-card__title a:focus-visible {
   outline: 2px solid #0076af;
   outline-offset: 2px;
@@ -555,51 +514,39 @@ header:has(> .appverse-hub-add-repo) {
   transform: rotate(90deg);
 }
 
-/* -----------------------------------------------------------------------------
-   Tag chips. Shared by the repo-level discovery-tags row (.appverse-hub-card__tags)
-   and the per-app implementation tags in the apps table
-   (.appverse-hub-apps-table__tags). Quiet neutral chips in the same GitHub-muted
-   palette as the rest of the hub; unresolved tags read as a warning.
-   ----------------------------------------------------------------------------- */
-
-/* Discovery-tag row: full-width, wraps freely below the header grid. */
-/* The review progress line (appverse-planning#31); its own styles are in
-   appverse-progress.css. */
 .appverse-hub-card [hidden] {
   /* The live-status poller reveals these (D8-2931); a component's own display
      value must not win over the hidden attribute. */
   display: none !important;
 }
 
-.appverse-hub-card__progress {
-  margin: 0.5rem 0 0.25rem;
-  max-width: 44rem;
-}
-/* In catalog and Review, side by side; they stack when there is no room. */
 .appverse-hub-card__states {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1.5rem;
-  margin: 0 0 0.35rem;
+  display: grid;
+  grid-template-columns: 5rem minmax(0, 1fr);
+  gap: 0.4rem 0.5rem;
+  margin: 0.1rem 0 0;
   font-size: 0.875rem;
-}
-.appverse-hub-card__states > div {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.375rem;
+  line-height: 1.5;
 }
 .appverse-hub-card__states dt,
 .appverse-hub-card__states dd {
   margin: 0;
+  font-weight: 400;
 }
-.appverse-hub-card__states dt {
-  font-weight: 600;
-  color: #545860;
+.appverse-hub-card__states dt { color: #545860; }
+.appverse-hub-card__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
 }
-.appverse-hub-card__states .badge { font-size: 0.8rem; }
-.appverse-hub-card__review-note,
-.appverse-hub-card__review-detail { color: #545860; }
+.appverse-hub-card__states .badge {
+  font-size: 0.8rem;
+  line-height: 1.3;
+}
+.appverse-hub-card__review-note { color: #545860; }
+.appverse-hub-card__review-note::first-letter { text-transform: uppercase; }
+/* The poller can empty the detail, so the comma goes with it. */
+.appverse-hub-card__round + .appverse-hub-card__review-detail:not(:empty)::before { content: ", "; }
 .appverse-hub-apps-table__hint {
   display: block;
   font-size: 0.8rem;
@@ -610,100 +557,54 @@ header:has(> .appverse-hub-add-repo) {
   font-size: 0.8rem;
   color: #545860;
 }
-/* The picker is the reviewer line, so its label reads like the text line it
-   replaces rather than as a form heading. */
+/* The picker is the reviewer line, under the buttons and as wide as they are.
+   Its longest option must not set the column's width. */
 .appverse-hub-card__assign {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  margin: 0.35rem 0 0;
-  font-size: 0.8rem;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 0.875rem;
 }
 .appverse-hub-card__assign-label {
   margin: 0;
-  font-size: 0.8rem;
-  font-weight: 600; /* as the card's Tags: and Implementation: labels */
+  font-size: 0.875rem;
+  font-weight: 400;
   color: #545860;
 }
 .appverse-hub-card__assign-select {
-  max-width: 14rem;
-  min-height: 2rem;
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+  min-height: 2.25rem;
   padding: 0.15rem 0.4rem;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   border: 1px solid #c4c8cc;
-  border-radius: 4px;
+  border-radius: 6px;
   background-color: #fff;
 }
 @media (max-width: 768px) {
   .appverse-hub-card__assign-select {
-    flex: 1 1 10rem;
-    max-width: none;
     min-height: 2.75rem;
     font-size: 1rem;
   }
 }
 .appverse-hub-card__assign-status {
-  margin: 0.15rem 0 0;
+  margin: 0;
   font-size: 0.8rem;
   color: #545860;
 }
-.appverse-hub-card__assign-status:empty {
-  display: none;
-}
-/* In the actions column the picker and its message each take a full row
-   under the buttons, right-aligned like them, and the select shrinks to fit
-   the 12.5rem track. */
-.appverse-hub-card__cell--actions .appverse-hub-card__assign {
-  flex: 0 0 100%;
-  flex-wrap: nowrap;
-  justify-content: flex-end;
-  margin: 0;
-}
-.appverse-hub-card__cell--actions .appverse-hub-card__assign-select {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-.appverse-hub-card__cell--actions .appverse-hub-card__assign-status {
-  flex: 0 0 100%;
-  margin: 0;
-  text-align: right;
-}
-@media (max-width: 768px) {
-  .appverse-hub-card__cell--actions .appverse-hub-card__assign {
-    justify-content: flex-start;
-  }
-  /* Its longest option names a person's matching skills (D8-3196), so its own
-     width must not set the card's. */
-  .appverse-hub-card__cell--actions .appverse-hub-card__assign-select {
-    flex: 1 1 10rem;
-    width: 0;
-  }
-  .appverse-hub-card__cell--actions .appverse-hub-card__assign-status {
-    text-align: left;
-  }
-}
+.appverse-hub-card__assign-status:empty { display: none; }
 .appverse-hub-card__progress-sentence {
-  margin: 0 0 0.35rem;
+  margin: 0.4rem 0 0;
   font-size: 0.875rem;
 }
 
 .appverse-hub-card__tags {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.375rem;
-  margin-top: 0.25rem;
+  margin: 0.2rem 0 0;
+  font-size: 0.875rem;
+  color: #545860;
 }
-/* Row label ("Tags:" / "Implementation:") distinguishing the two vocabularies. */
-.appverse-hub-card__tags-label {
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: #57606a;
-  margin-right: 0.125rem;
-}
-
-/* The apps-table tags cell also lays its chips out as a wrapping row. */
 .appverse-hub-apps-table__tags {
   white-space: normal;
 }
@@ -729,14 +630,6 @@ header:has(> .appverse-hub-add-repo) {
   text-overflow: ellipsis;
 }
 
-/* Resolved: the catalog's gray tag (appverse-gray fill, appverse-black
-   text, no border). */
-.appverse-tag--resolved {
-  background: #dddedf;
-  color: #232323;
-  border: 0;
-}
-
 /* Unresolved: warning chip (same colors as .badge-warning). */
 .appverse-tag--unresolved {
   background: #fff8c5;
@@ -744,14 +637,6 @@ header:has(> .appverse-hub-add-repo) {
   border: 1px solid #eac54f;
 }
 .appverse-tag--unresolved .bi { font-size: 0.7rem; }
-
-/* "+N more" count: subtle, no border, reads as secondary. */
-.appverse-tag--more {
-  background: transparent;
-  color: #57606a;
-  font-weight: 600;
-  padding-inline: 0.25rem;
-}
 
 /* Create-term link inside an unresolved app tag stays inline + inherits warning color. */
 .appverse-tag--unresolved a {
