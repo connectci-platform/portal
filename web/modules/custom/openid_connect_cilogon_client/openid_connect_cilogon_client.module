@@ -324,6 +324,9 @@ function _openid_connect_cilogon_client_is_access_domain() {
  * Hide password fields for SSO users unless they have permission.
  */
 function openid_connect_cilogon_client_form_user_form_alter(&$form, FormStateInterface $form_state) {
+  // Added before any early return so the check always applies.
+  $form['#validate'][] = 'openid_connect_cilogon_client_validate_reserved_username';
+
   /** @var \Drupal\user\UserInterface $account */
   $account = $form_state->getFormObject()->getEntity();
 
@@ -365,6 +368,8 @@ function openid_connect_cilogon_client_form_user_form_alter(&$form, FormStateInt
  * Hide password fields on registration form for CILogon users.
  */
 function openid_connect_cilogon_client_form_user_register_form_alter(&$form, FormStateInterface $form_state) {
+  $form['#validate'][] = 'openid_connect_cilogon_client_validate_reserved_username';
+
   $route_name = \Drupal::routeMatch()->getRouteName();
   
   // If coming from OpenID Connect, hide password fields
@@ -372,5 +377,55 @@ function openid_connect_cilogon_client_form_user_register_form_alter(&$form, For
     if (isset($form['account']['pass'])) {
       $form['account']['pass']['#access'] = FALSE;
     }
+  }
+}
+
+/**
+ * Checks whether a username is reserved for ACCESS accounts.
+ *
+ * The first CILogon login links to an existing account by username, so a
+ * visitor must not be able to register a name ending in @access-ci.org.
+ *
+ * @param string $name
+ *   The submitted username.
+ *
+ * @return bool
+ *   TRUE if the name ends in @access-ci.org once normalized.
+ */
+function openid_connect_cilogon_client_is_reserved_username(string $name): bool {
+  // MySQL's general_ci collation ignores case and accents, so
+  // x@ACCESS-CI.org and x@áccess-ci.org match the real ID in a username
+  // lookup. Normalize the same way before comparing.
+  // The one mismatch: general_ci equates ß with a single "s", but
+  // transliterate() yields "ss", so swap it for "s" first.
+  $name = str_replace('ß', 's', trim($name));
+  $normalized = mb_strtolower(trim(\Drupal::transliteration()->transliterate($name, 'en')));
+  return str_ends_with($normalized, '@access-ci.org');
+}
+
+/**
+ * Form validate callback: reject reserved ACCESS usernames.
+ */
+function openid_connect_cilogon_client_validate_reserved_username(array &$form, FormStateInterface $form_state) {
+  if (\Drupal::currentUser()->hasPermission('administer users')) {
+    return;
+  }
+
+  $name = $form_state->getValue('name');
+  if (!is_string($name) || trim($name) === '') {
+    return;
+  }
+
+  /** @var \Drupal\user\UserInterface $account */
+  $account = $form_state->getFormObject()->getEntity();
+  if (!$account->isNew()) {
+    $stored = \Drupal::entityTypeManager()->getStorage('user')->loadUnchanged($account->id());
+    if ($stored && $stored->getAccountName() === $name) {
+      return;
+    }
+  }
+
+  if (openid_connect_cilogon_client_is_reserved_username($name)) {
+    $form_state->setErrorByName('name', t('Usernames ending in @access-ci.org are reserved for ACCESS accounts. To use your ACCESS ID, log in with ACCESS instead.'));
   }
 }
