@@ -3500,7 +3500,9 @@ function _ood_software_build_hub_row(\Drupal\node\NodeInterface $repo): array {
     'progress' => $progress,
     // Reviewers only: who is reviewing this repo (appverse-planning#33).
     'assignee' => $isAdmin ? (\Drupal::service('ood_software.review_assignment')->assignee($repo)?->getDisplayName() ?? '') : NULL,
-    'progress_sentence' => $isAdmin ? '' : \Drupal\ood_software\Service\ReviewProgress::sentenceFor($states['review'], $states['catalog'], $review['report_landed'], $states['ready_to_publish'], $moderationState === 'draft'),
+    // The sentence follows the In catalog badge when the card shows one value,
+    // so it does not say Live beside a badge that says Not live.
+    'progress_sentence' => $isAdmin ? '' : \Drupal\ood_software\Service\ReviewProgress::sentenceFor($states['review'], count($states['shown']['catalog']) === 1 ? (string) array_key_first($states['shown']['catalog']) : $states['catalog'], $review['report_landed'], $states['ready_to_publish'], $moderationState === 'draft'),
     'apps' => $apps,
   ];
 }
