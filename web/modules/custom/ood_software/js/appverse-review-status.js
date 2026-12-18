@@ -135,11 +135,18 @@
           // A report on a live repo moves it to In review when it arrives.
           const value = card.querySelector('[data-review-value]');
           if (value && Array.isArray(data.review_badges)) {
-            value.replaceChildren(...data.review_badges.map((item) => {
+            // The comma is for screen readers, as in the template.
+            value.replaceChildren(...data.review_badges.flatMap((item, index) => {
               const badge = document.createElement('span');
               badge.className = 'badge badge-' + item.modifier;
               badge.textContent = item.label;
-              return badge;
+              if (index === 0) {
+                return [badge];
+              }
+              const comma = document.createElement('span');
+              comma.className = 'visually-hidden';
+              comma.textContent = ', ';
+              return [comma, badge];
             }));
           }
           const link = card.querySelector('[data-review-link]');

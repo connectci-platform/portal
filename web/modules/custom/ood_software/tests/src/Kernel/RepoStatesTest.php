@@ -330,6 +330,28 @@ class RepoStatesTest extends KernelTestBase {
   }
 
   /**
+   * The same holds when the live repo has a single app.
+   */
+  public function testLiveRepoWhoseOnlyAppIsNotLive(): void {
+    [$repo] = $this->repo('published', ['draft']);
+    $this->assertSame(['Not live'], $this->badges($repo, 'catalog'));
+    $this->assertSame([(int) $repo->id()], $this->service()->idsWithCatalog(['not_live']));
+    $this->assertSame([], $this->service()->idsWithCatalog(['live']));
+  }
+
+  /**
+   * A repo that is not live says so itself, whatever its apps are.
+   */
+  public function testRepoThatIsNotLiveIsNotCountedByItsApps(): void {
+    [$archived] = $this->repo('archived', ['archived', 'draft']);
+    [$draft] = $this->repo('draft', ['draft', 'archived']);
+    $this->assertSame(['Archived'], $this->badges($archived, 'catalog'));
+    $this->assertSame(['Not live'], $this->badges($draft, 'catalog'));
+    $this->assertSame([(int) $archived->id()], $this->service()->idsWithCatalog(['archived']));
+    $this->assertSame([(int) $draft->id()], $this->service()->idsWithCatalog(['not_live']));
+  }
+
+  /**
    * Publish is on offer for one app while the other was sent back.
    */
   public function testNewRepoWithOneAppReadyToPublish(): void {

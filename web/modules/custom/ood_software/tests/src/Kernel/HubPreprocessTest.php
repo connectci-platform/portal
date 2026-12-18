@@ -301,6 +301,17 @@ class HubPreprocessTest extends KernelTestBase {
   }
 
   /**
+   * Two badges side by side read as a list, not as one run of words.
+   */
+  public function testBadgesAreSeparatedForScreenReaders(): void {
+    $repo = $this->ownRepo(['title' => 'Mine', 'moderation_state' => 'published']);
+    $this->makeApp($repo, ['title' => 'a', 'subpath' => 'a', 'moderation_state' => 'published']);
+    $this->makeApp($repo, ['title' => 'b', 'subpath' => 'b', 'moderation_state' => 'draft']);
+    $text = (string) preg_replace('/\s+/', ' ', strip_tags($this->renderCard($repo)));
+    $this->assertMatchesRegularExpression('/1 not live, 1 live/', $text);
+  }
+
+  /**
    * A contributor never learns anything about the automated check.
    */
   public function testContributorCardNeverMentionsTheCheck(): void {

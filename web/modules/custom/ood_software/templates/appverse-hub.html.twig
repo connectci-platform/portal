@@ -84,13 +84,13 @@
         <dt>{{ 'In catalog'|t }}</dt>
         <dd>
           <span class="appverse-hub-card__badges">
-            {% for item in hub.catalog %}<span class="badge badge-{{ item.modifier }}">{{ item.label }}</span>{% endfor %}
+            {% for item in hub.catalog %}{% if not loop.first %}<span class="visually-hidden">, </span>{% endif %}<span class="badge badge-{{ item.modifier }}">{{ item.label }}</span>{% endfor %}
           </span>
         </dd>
         <dt>{{ 'Review'|t }}</dt>
         <dd>
           <span class="appverse-hub-card__badges"{% if hub.review.in_flight %} data-review-value{% endif %}>
-            {% for item in hub.review_state %}<span class="badge badge-{{ item.modifier }}">{{ item.label }}</span>{% endfor %}
+            {% for item in hub.review_state %}{% if not loop.first %}<span class="visually-hidden">, </span>{% endif %}<span class="badge badge-{{ item.modifier }}">{{ item.label }}</span>{% endfor %}
           </span>
           {# The detail is empty for a contributor, and kept while a check runs
              so the poller has somewhere to write. #}

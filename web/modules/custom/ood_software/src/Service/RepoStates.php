@@ -39,8 +39,8 @@ final class RepoStates {
    *   - detail: an AppverseStates::detailLabel() key, for reviewers only.
    *   - shown: the values the card shows, what needs work first, each with
    *     the number of apps that have it. A monorepo's card counts its apps. A
-   *     value with 0 is the repo's own: it has at most one app, or none of its
-   *     apps has the value.
+   *     value with 0 is not counted: the repo has at most one app, or none
+   *     of its apps has the repo's own value.
    *   - round: 1 for a first submission.
    *   - ready_to_publish: an accepted app is waiting for a reviewer's Publish.
    *   - apps: the apps' own values, by nid.
@@ -84,8 +84,9 @@ final class RepoStates {
       'review' => $review,
       'detail' => AppverseStates::detail($review, $facts['run_status'], $facts['review_started'], $facts['ready_to_publish'], $facts['new_report']),
       'shown' => [
-        // A live repo can be found only through its live apps.
-        'catalog' => self::tally($catalog, array_column($apps, 'catalog'), $catalog === AppverseStates::LIVE),
+        // A live repo can be found only through its live apps. Any other
+        // repo is out of the catalog whatever its apps say.
+        'catalog' => $catalog === AppverseStates::LIVE ? self::tally($catalog, array_column($apps, 'catalog'), TRUE) : [$catalog => 0],
         'review' => self::tally($review, array_column($apps, 'review')),
       ],
       // Each time it was sent back ended a round. Changes requested is the end
@@ -110,6 +111,10 @@ final class RepoStates {
    *   Value => number of apps, in AppverseStates::CARD_ORDER.
    */
   protected static function tally(string $own, array $values, bool $appsDecide = FALSE): array {
+    if ($appsDecide && count($values) === 1) {
+      // One app is not counted, but it still decides.
+      return [reset($values) => 0];
+    }
     if (count($values) < 2 || (!$appsDecide && !in_array($own, $values, TRUE))) {
       return [$own => 0];
     }
