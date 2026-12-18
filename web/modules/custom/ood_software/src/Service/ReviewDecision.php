@@ -160,22 +160,22 @@ final class ReviewDecision {
   /**
    * The review page's send button: it names the decision it will send.
    *
-   * @param array<string, string|null> $appDecisions
-   *   Verdict id => its decision, or NULL when not decided.
+   * @param array<string|null> $appDecisions
+   *   Each app's decision, or NULL when not decided.
    */
   public static function sendLabel(array $appDecisions): TranslatableMarkup {
     $decided = array_values(array_filter($appDecisions, static fn ($d) => in_array($d, ReviewProgress::DECISIONS, TRUE)));
     $distinct = array_values(array_unique($decided));
     if (count($distinct) === 1) {
       return match ($distinct[0]) {
-        'accept' => new TranslatableMarkup('Accept and publish'),
-        'accept_with_suggestions' => new TranslatableMarkup('Accept with suggestions'),
-        'request_changes' => new TranslatableMarkup('Request changes'),
-        default => new TranslatableMarkup('Decline'),
+        'accept' => new TranslatableMarkup('Accept and publish…'),
+        'accept_with_suggestions' => new TranslatableMarkup('Accept with suggestions…'),
+        'request_changes' => new TranslatableMarkup('Request changes…'),
+        default => new TranslatableMarkup('Decline…'),
       };
     }
     if ($distinct === []) {
-      return new TranslatableMarkup('Send decision');
+      return new TranslatableMarkup('Send decision…');
     }
     $counts = array_count_values($decided);
     $parts = [];
@@ -190,30 +190,7 @@ final class ReviewDecision {
         };
       }
     }
-    return new TranslatableMarkup('Send decisions (@summary)', ['@summary' => implode(', ', $parts)]);
-  }
-
-  /**
-   * Why the send button is not ready yet, or NULL when it is.
-   *
-   * @param array<string, string|null> $appDecisions
-   *   Verdict id => its decision, or NULL when not decided.
-   * @param string $response
-   *   The response to the contributor.
-   */
-  public static function sendBlocker(array $appDecisions, string $response): ?TranslatableMarkup {
-    if ($appDecisions === []) {
-      return new TranslatableMarkup('The review has no apps to decide.');
-    }
-    foreach ($appDecisions as $decision) {
-      if (!in_array($decision, ReviewProgress::DECISIONS, TRUE)) {
-        return new TranslatableMarkup('Choose a decision for every app first.');
-      }
-    }
-    if (ReviewProgress::strictestDecision(array_values($appDecisions)) !== 'accept' && trim($response) === '') {
-      return new TranslatableMarkup('Write the response to the contributor first.');
-    }
-    return NULL;
+    return new TranslatableMarkup('Send decisions (@summary)…', ['@summary' => implode(', ', $parts)]);
   }
 
   /**
