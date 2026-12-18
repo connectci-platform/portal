@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "239f25c18255c8546e5fa74db63e6dc9",
+    "content-hash": "2a2ed49ccd6253228303ff9890b74361",
     "packages": [
         {
             "name": "access/drupal_seamless_cilogon",
@@ -500,7 +500,7 @@
         },
         {
             "name": "connectci/access",
-            "version": "dev-d8-3148",
+            "version": "dev-d8-3146",
             "source": {
                 "type": "git",
                 "url": "https://github.com/connectci-platform/access.git",
