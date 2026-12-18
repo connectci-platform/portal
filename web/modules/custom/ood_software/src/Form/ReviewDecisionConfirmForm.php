@@ -12,6 +12,7 @@ use Drupal\node\NodeInterface;
 use Drupal\ood_software\Service\ReviewDecision;
 use Drupal\ood_software\Service\ReviewDecisionApplier;
 use Drupal\ood_software\Service\DuplicateCheck;
+use Drupal\ood_software\Service\ReviewClaim;
 use Drupal\ood_software\Service\ReviewFloors;
 use Drupal\ood_software\Service\ReviewProgress;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -54,10 +55,16 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
    */
   protected ?array $preview = NULL;
 
-  public function __construct(protected ReviewDecisionApplier $applier) {}
+  public function __construct(
+    protected ReviewDecisionApplier $applier,
+    protected ReviewClaim $claim,
+  ) {}
 
   public static function create(ContainerInterface $container): self {
-    return new self($container->get('ood_software.review_decision_applier'));
+    return new self(
+      $container->get('ood_software.review_decision_applier'),
+      $container->get('ood_software.review_claim'),
+    );
   }
 
   public function getFormId(): string {
@@ -257,6 +264,17 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
   public function submitForm(array &$form, FormStateInterface $form_state): void {
     $response = (string) ($this->review->get('field_arv_contributor_response')->value ?? '');
     $form_state->setRedirectUrl($this->getCancelUrl());
+    // This page is reachable by URL, so it does not rely on the review page's
+    // claim check: a reviewer whose review was taken over, or who never held
+    // it, must not send over the holder's work (D8-3094). claim() also keeps
+    // the holder's claim, which may have lapsed while they read this page.
+    if (!$this->claim->claim((int) $this->review->id(), $this->currentUser())) {
+      $holder = $this->claim->holder((int) $this->review->id());
+      $this->messenger()->addError($this->t('@name is editing this review, so the decision was not sent.', [
+        '@name' => $holder !== NULL && $holder['name'] !== '' ? $holder['name'] : $this->t('Another reviewer'),
+      ]));
+      return;
+    }
     // send() and update() check again under a lock: the repo can move, or a
     // second submit arrive, between building the form and submitting it.
     $error = $this->updating ? $this->applier->update($this->review, $response) : $this->applier->send($this->review, $response);
@@ -264,6 +282,11 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
       $this->messenger()->addError($error);
       return;
     }
+    // The decision is out, so this reviewer is done with the review: the next
+    // one to open it does not have to wait for the claim to lapse (D8-3094).
+    // Release only gives up a claim this user holds. An ordinary Save draft
+    // does not come through here, because the reviewer is still on the page.
+    $this->claim->release((int) $this->review->id(), $this->currentUser());
     if ($this->updating) {
       $this->messenger()->addStatus($this->t('Decision updated: @d.', ['@d' => ReviewProgress::DECISION_LABELS[$this->decision]]));
       return;

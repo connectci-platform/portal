@@ -63,7 +63,13 @@ services:
   # Review saves on the review's own revision, so its paragraphs aren't copied.
   ood_software.review_saver:
     class: Drupal\ood_software\Service\ReviewSaver
-    arguments: ['@datetime.time', '@current_user', '@logger.factory']
+    arguments: ['@datetime.time', '@current_user', '@logger.factory', '@database', '@entity_type.manager']
+
+  # Who is editing a review right now, so two reviewers do not overwrite each
+  # other (D8-3094).
+  ood_software.review_claim:
+    class: Drupal\ood_software\Service\ReviewClaim
+    arguments: ['@database', '@datetime.time', '@entity_type.manager']
 
   ood_software.review_seeder:
     class: Drupal\ood_software\Service\AppverseReviewSeeder

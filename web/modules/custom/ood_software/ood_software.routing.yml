@@ -132,6 +132,51 @@ ood_software.review_page:
     _entity_access: 'node.view'
     node: \d+
 
+# Who is editing a review (D8-3094). The confirm page is for users who may
+# take a claim over; the other two are the review page's own pings, so they
+# are POST only, carry a CSRF token, and are open to whoever may work the
+# review (the controller also refuses a node that is not a review).
+ood_software.review_claim_take_over:
+  path: '/appverse/review/{node}/take-over'
+  defaults:
+    _form: '\Drupal\ood_software\Form\ReviewClaimTakeOverForm'
+    _title: 'Take over editing'
+  options:
+    parameters:
+      node:
+        type: entity:node
+  requirements:
+    _permission: 'administer appverse content'
+    node: \d+
+
+ood_software.review_claim_heartbeat:
+  path: '/appverse/review/{node}/claim/heartbeat'
+  defaults:
+    _controller: '\Drupal\ood_software\Controller\ReviewClaimController::heartbeat'
+  methods: [POST]
+  options:
+    parameters:
+      node:
+        type: entity:node
+  requirements:
+    _custom_access: '\Drupal\ood_software\Controller\ReviewClaimController::access'
+    _csrf_token: 'TRUE'
+    node: \d+
+
+ood_software.review_claim_release:
+  path: '/appverse/review/{node}/claim/release'
+  defaults:
+    _controller: '\Drupal\ood_software\Controller\ReviewClaimController::release'
+  methods: [POST]
+  options:
+    parameters:
+      node:
+        type: entity:node
+  requirements:
+    _custom_access: '\Drupal\ood_software\Controller\ReviewClaimController::access'
+    _csrf_token: 'TRUE'
+    node: \d+
+
 ood_software.repo_withdraw:
   path: '/appverse/repo/{node}/withdraw'
   defaults:

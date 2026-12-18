@@ -6,6 +6,7 @@ use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Component\Utility\Html;
 use Drupal\Component\Utility\NestedArray;
 use Drupal\Component\Utility\Xss;
+use Drupal\Core\Access\CsrfTokenGenerator;
 use Drupal\Core\Ajax\AjaxResponse;
 use Drupal\Core\Ajax\AnnounceCommand;
 use Drupal\Core\Ajax\FocusFirstCommand;
@@ -22,6 +23,7 @@ use Drupal\Core\Render\Element;
 use Drupal\Core\Render\Element\StatusMessages;
 use Drupal\Core\Render\Markup;
 use Drupal\Core\Render\RendererInterface;
+use Drupal\Core\Routing\UrlGeneratorInterface;
 use Drupal\Core\Security\TrustedCallbackInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\Url;
@@ -33,6 +35,7 @@ use Drupal\ood_software\Service\FindingOverride;
 use Drupal\ood_software\Service\RepoMemberApps;
 use Drupal\ood_software\Service\RepoProgress;
 use Drupal\ood_software\Service\ReviewAssignment;
+use Drupal\ood_software\Service\ReviewClaim;
 use Drupal\ood_software\Service\ReviewDecision;
 use Drupal\ood_software\Service\ReviewDecisionApplier;
 use Drupal\ood_software\Service\ReviewSaver;
@@ -89,6 +92,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     'arv_announce',
     'arv_focus',
     'arv_stale',
+    'arv_refusal',
     'arv_confirm',
     'arv_deleted_from',
     'arv_duplicate_lines',
@@ -159,6 +163,9 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     protected RepoMemberApps $memberApps,
     protected RendererInterface $renderer,
     protected ReviewSaver $reviewSaver,
+    protected ReviewClaim $claim,
+    protected UrlGeneratorInterface $urlGenerator,
+    protected CsrfTokenGenerator $csrfToken,
   ) {}
 
   public static function create(ContainerInterface $container): self {
@@ -175,6 +182,9 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       $container->get('ood_software.repo_member_apps'),
       $container->get('renderer'),
       $container->get('ood_software.review_saver'),
+      $container->get('ood_software.review_claim'),
+      $container->get('url_generator'),
+      $container->get('csrf_token'),
     );
   }
 
@@ -238,6 +248,22 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     // while it can still be updated (appverse-planning#56).
     $updating = $reviewerView && $page['decision']['sent'] && $this->getRequest()->query->get('update')
       && $page['decision']['update_blocker'] === NULL;
+    // Whoever opens the review to edit it claims it (D8-3094). Two reviewers on
+    // the same review once overwrote each other's text, because both pages
+    // were editable. Only the reviewer's edit view claims: contributors and
+    // the public summary never do, and neither does a reviewer who asked for
+    // ?view=public, which has nothing to edit. A reviewer who does not get
+    // the claim reads the page and is told who has it.
+    $claim = NULL;
+    $holdsClaim = FALSE;
+    if ($reviewerView) {
+      $holdsClaim = $this->claim->claim((int) $node->id(), $this->currentUser);
+      if (!$holdsClaim) {
+        $canEdit = FALSE;
+        $updating = FALSE;
+        $claim = $this->claimBanner((int) $node->id());
+      }
+    }
     $form['#theme'] = match ($mode) {
       self::MODE_PUBLIC, self::MODE_CONTRIBUTOR => 'appverse_review_summary',
       default => 'appverse_review_form',
@@ -248,6 +274,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     $form['#is_reviewer'] = $reviewerView;
     $form['#can_decide'] = $canEdit || $updating;
     $form['#updating'] = $updating;
+    $form['#claim'] = $claim;
     // A reviewer looking at the public view (rather than a visitor) gets a
     // banner leading back to the full page.
     $form['#preview'] = $isReviewer && $mode === self::MODE_PUBLIC;
@@ -322,10 +349,14 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     // repo's other reviews, so a newly seeded review must invalidate this one.
     $form['#cache']['tags'] = array_merge($node->getCacheTags(), $repo instanceof NodeInterface ? $repo->getCacheTags() : [], ['node_list']);
     if ($reviewerView) {
-      // The in-flight state ends by itself when the stale timeout passes, with
-      // no save to invalidate the tags above. Bound the page's life so the
+      // Never cached: who holds the claim changes with no save of the review
+      // to invalidate the tags above (a claim lapses, is released or taken
+      // over in the database), so a cached copy would show a stale banner,
+      // or editable controls to someone who no longer holds the claim
+      // (D8-3094). This also covers the in-flight rerun state, which ends by
+      // itself when its stale timeout passes: the page is built fresh, so the
       // Rerun button comes back without a cache clear.
-      $form['#cache']['max-age'] = $rerun['max_age'];
+      $form['#cache']['max-age'] = 0;
     }
 
     if (!$reviewerView) {
@@ -439,7 +470,127 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     if (!$page['decision']['sent'] && $page['state'] !== 'published' && empty($page['superseded_by']) && !$page['withdrawn']) {
       $form['actions']['send_decision'] = $this->sendButton($page, $form_state);
     }
+    if ($claim !== NULL) {
+      // Read-only for someone else's claim: every input disabled, whichever
+      // of the branches above built them. The buttons stay in the form and
+      // are only hidden when it is rendered (hideButtons()): a page built
+      // before the review was taken over posts one of them, and the form
+      // must still recognize it so validatePage() refuses the save and says
+      // who took over. Removed here, the post would match no button and the
+      // reviewer would get the read-only page with no word that their
+      // changes were not saved.
+      foreach (Element::children($form) as $key) {
+        self::lockElement($form[$key], FALSE);
+      }
+      $form['#pre_render'][] = [self::class, 'hideButtons'];
+    }
+    elseif ($holdsClaim) {
+      $this->attachClaimHeartbeat($form, (int) $node->id());
+    }
     return $form;
+  }
+
+  /**
+   * What the banner says when someone else is editing the review.
+   *
+   * @return array{name: string, since: string, minutes: int, take_over_url: string|null}
+   *   The holder's name, when they took the review, how long a claim lasts
+   *   without activity, and where a user with the permission takes it over.
+   */
+  protected function claimBanner(int $nid): array {
+    $holder = $this->claim->holder($nid);
+    return [
+      // The claim can lapse between the failed claim() and this lookup.
+      'name' => $holder !== NULL && $holder['name'] !== '' ? $holder['name'] : (string) $this->t('Another reviewer'),
+      'since' => $holder !== NULL ? $this->formatDate($holder['claimed'], 'datetime') : '',
+      'minutes' => (int) round(ReviewClaim::TIMEOUT / 60),
+      'take_over_url' => $this->claim->canTakeOver($this->currentUser)
+        ? Url::fromRoute('ood_software.review_claim_take_over', ['node' => $nid])->toString()
+        : NULL,
+    ];
+  }
+
+  /**
+   * Makes a render element and everything under it read-only.
+   *
+   * Inputs are disabled, so a posted value for them is ignored, and, when
+   * asked, buttons are removed, so nothing can be submitted from the page
+   * (D8-3094). The server refuses a save from a non-holder as well
+   * (validatePage()); this is what the reviewer sees. Hidden values stay:
+   * the page token is read.
+   *
+   * @param array<mixed> $element
+   *   The element, changed in place.
+   * @param bool $buttons
+   *   Whether to remove the buttons too (at render time only, see
+   *   buildForm()).
+   */
+  protected static function lockElement(array &$element, bool $buttons = TRUE): void {
+    $type = $element['#type'] ?? '';
+    if (in_array($type, ['submit', 'button', 'image_button'], TRUE)) {
+      if ($buttons) {
+        $element['#access'] = FALSE;
+      }
+    }
+    elseif (in_array($type, [
+      'textfield', 'textarea', 'select', 'checkbox', 'checkboxes', 'radio',
+      'radios', 'entity_autocomplete', 'number', 'email', 'url', 'search',
+      'tel', 'date', 'datetime', 'password',
+    ], TRUE)) {
+      $element['#disabled'] = TRUE;
+    }
+    foreach (Element::children($element) as $key) {
+      self::lockElement($element[$key], $buttons);
+    }
+  }
+
+  /**
+   * Pre-render: removes the buttons of a page someone else is editing.
+   *
+   * @param array<mixed> $form
+   *   The form.
+   *
+   * @return array<mixed>
+   *   The form, with no button left to press.
+   */
+  public static function hideButtons(array $form): array {
+    foreach (Element::children($form) as $key) {
+      self::lockElement($form[$key]);
+    }
+    return $form;
+  }
+
+  /**
+   * Gives the page's script what it needs to keep the claim alive.
+   *
+   * The claim lapses after thirty minutes of silence, so the page pings while
+   * it is visible and gives the review up when it is closed (D8-3094). Both
+   * endpoints are POST routes behind a CSRF token. The URLs are built here
+   * with the token in them, because drupalSettings is JSON and never goes
+   * through the render placeholders that fill a token into markup. Only the
+   * holder gets them: nobody else has anything to keep alive. The token is
+   * per session, which is safe because the page is never cached.
+   *
+   * @param array<string, mixed> $form
+   *   The form, changed in place.
+   */
+  protected function attachClaimHeartbeat(array &$form, int $nid): void {
+    $urls = [];
+    foreach (['heartbeat' => 'ood_software.review_claim_heartbeat', 'release' => 'ood_software.review_claim_release'] as $key => $route) {
+      // The generated URL carries a placeholder where the token goes, to be
+      // replaced when markup is rendered; settings are not markup. So the
+      // placeholder is cut off and the real token, for the same path the
+      // route's access check validates it against, is added.
+      $path = ltrim($this->urlGenerator->getPathFromRoute($route, ['node' => $nid]), '/');
+      $base = Url::fromRoute($route, ['node' => $nid])->toString(TRUE)->getGeneratedUrl();
+      $urls[$key] = strtok($base, '?') . '?token=' . $this->csrfToken->get($path);
+    }
+    $form['#attached']['drupalSettings']['oodReviewClaim'] = [
+      'heartbeatUrl' => $urls['heartbeat'],
+      'releaseUrl' => $urls['release'],
+      // Well inside the timeout, so a missed beat or two does not lose it.
+      'interval' => 60,
+    ];
   }
 
   /**
@@ -800,6 +951,24 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       $this->messenger()->addError($this->t('You cannot work on this review.'));
       return;
     }
+    // The stale-page and claim checks of validatePage() are not relied on for
+    // this button (its validation is limited to two fields), so they are made
+    // here: a round started from a window
+    // the review has moved on from, or by someone who does not hold the
+    // claim, would save the typed summary and note over another reviewer's
+    // work (D8-3094).
+    if (!$form_state->isProgrammed()) {
+      $fresh = $this->entityTypeManager->getStorage('node')->loadUnchanged($this->node->id());
+      $posted = $form_state->getUserInput()['arv_revision'] ?? NULL;
+      if (!$fresh instanceof NodeInterface || !is_scalar($posted) || (string) $posted !== self::pageToken($fresh)) {
+        $this->messenger()->addError($this->staleMessage());
+        return;
+      }
+      if (!$this->claim->claim((int) $this->node->id(), $this->currentUser)) {
+        $this->messenger()->addError($this->takenOverMessage());
+        return;
+      }
+    }
     $ref = $this->node->get('field_arv_repo')->target_id;
     $repo = $ref ? $this->entityTypeManager->getStorage('node')->loadUnchanged($ref) : NULL;
     if (!$repo instanceof NodeInterface || ($repo->get('moderation_state')->value ?? '') !== 'needs_adjustment') {
@@ -1032,7 +1201,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
    * {@inheritdoc}
    */
   public static function trustedCallbacks(): array {
-    return ['showFieldErrors'];
+    return ['showFieldErrors', 'hideButtons'];
   }
 
   /**
@@ -1148,7 +1317,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     $focus = (string) ($form_state->get('arv_focus') ?: 'arv-review-form');
     $build = $form;
     if ($errors !== [] || $stale) {
-      $first = $errors !== [] ? reset($errors) : $this->staleMessage();
+      $first = $errors !== [] ? reset($errors) : $this->refusalMessage($form_state);
       $announce = (string) $this->t('Not saved: @error', ['@error' => Html::decodeEntities(strip_tags((string) $first))]);
       $priority = AnnounceCommand::PRIORITY_ASSERTIVE;
       // The messages go inside the wrapper, so the next replace takes them
@@ -1247,6 +1416,30 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
    */
   protected function staleMessage(): MarkupInterface {
     return $this->t('This review changed in another window. Reload the page to see the latest version.');
+  }
+
+  /**
+   * What a save from a reviewer who lost the claim is told (D8-3094).
+   *
+   * Names whoever holds the review now and when they took it.
+   */
+  protected function takenOverMessage(): MarkupInterface {
+    $holder = $this->claim->holder((int) $this->node->id());
+    return $this->t('@name took over editing this review at @time. Your changes were not saved.', [
+      '@name' => $holder !== NULL && $holder['name'] !== '' ? $holder['name'] : $this->t('Another reviewer'),
+      '@time' => $holder !== NULL ? $this->formatDate($holder['claimed'], 'datetime') : '',
+    ]);
+  }
+
+  /**
+   * The message of the save refuseStale() refused.
+   *
+   * The message is kept in the form state as its safe HTML, since the form
+   * state is cached with the form.
+   */
+  protected function refusalMessage(FormStateInterface $form_state): MarkupInterface {
+    $kept = $form_state->get('arv_refusal');
+    return is_string($kept) && $kept !== '' ? Markup::create($kept) : $this->staleMessage();
   }
 
   /**
@@ -2665,8 +2858,9 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
    *
    * @return bool
    *   FALSE when the save was refused as coming from an out-of-date window,
-   *   or as a Confirm on a duplicate check that changed since the page
-   *   loaded, and nothing else was checked.
+   *   or from a reviewer who does not hold the claim, or as a Confirm on a
+   *   duplicate check that changed since the page loaded, and nothing else
+   *   was checked.
    */
   protected function validatePage(array $form, FormStateInterface $form_state, ?string $skip = NULL): bool {
     $fresh = $this->entityTypeManager->getStorage('node')->loadUnchanged($this->node->id());
@@ -2677,6 +2871,21 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     // element's default, which is the fresh revision. A programmed submit
     // (and a page without the element, the contributor's) has nothing to
     // compare.
+    // Only the reviewer who holds the claim saves (D8-3094). The page's own
+    // buttons are gone for anyone else, but a page opened before another
+    // reviewer took the review over still has them. Checked before the
+    // stale-page check: rebuilt for a non-holder, the form lacks the editing
+    // buttons, so the one posted is not found and the stale check would
+    // refuse it with the wrong reason. The reviewer is told who took over.
+    // Asking claim() also keeps the holder's claim alive while they work. A
+    // user who may not review at all was refused by validateAssignee()
+    // already and must not claim; a programmed submit has no page.
+    if (!$form_state->isProgrammed()
+      && $this->reviewAssignment->canReview($this->currentUser, $this->node)->isAllowed()
+      && !$this->claim->claim((int) $this->node->id(), $this->currentUser)) {
+      $this->refuseStale($form, $form_state, $this->takenOverMessage());
+      return FALSE;
+    }
     $posted = $form_state->getUserInput()['arv_revision'] ?? NULL;
     $stale = !$form_state->isProgrammed() && isset($form['arv_revision'])
       && (!is_scalar($posted) || (string) $posted !== self::pageToken($this->node));
@@ -2784,7 +2993,8 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
   }
 
   /**
-   * Refuses a save from a window the review has moved on from.
+   * Refuses a save from a window the review has moved on from, or from a
+   * reviewer who no longer holds the claim (D8-3094).
    *
    * Nothing is saved: an error blocks the submit handlers, and so does the
    * rebuild for a button whose own errors are limited away. The page shown
@@ -2796,13 +3006,17 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
    *   The form.
    * @param \Drupal\Core\Form\FormStateInterface $form_state
    *   The form state.
+   * @param \Drupal\Component\Render\MarkupInterface|null $message
+   *   What the reviewer is told; the stale-window message when omitted.
    */
-  protected function refuseStale(array $form, FormStateInterface $form_state): void {
+  protected function refuseStale(array $form, FormStateInterface $form_state, ?MarkupInterface $message = NULL): void {
+    $message ??= $this->staleMessage();
     $form_state->set('arv_stale', TRUE);
+    $form_state->set('arv_refusal', (string) $message);
     $form_state->set('arv_focus', 'arv-review-form');
-    $form_state->setError($form, $this->staleMessage());
+    $form_state->setError($form, $message);
     if ($form_state->getErrors() === []) {
-      $this->messenger()->addError($this->staleMessage());
+      $this->messenger()->addError($message);
     }
     $form_state->setRebuild();
     // The fallback button has no #ajax, and an AJAX request needs a callback
