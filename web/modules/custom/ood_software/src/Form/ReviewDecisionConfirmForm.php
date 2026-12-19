@@ -41,6 +41,12 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
   protected bool $updating = FALSE;
 
   /**
+   * Whether this only shows the email (?preview=1, D8-3193): what is still
+   * missing is listed instead of refused, and there is nothing to send with.
+   */
+  protected bool $previewing = FALSE;
+
+  /**
    * Verdict id => its decision.
    *
    * @var array<string, string>
@@ -77,6 +83,7 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
     }
     $this->review = $node;
     $this->updating = (bool) $this->getRequest()->query->get('update');
+    $this->previewing = !$this->updating && $this->getRequest()->query->get('preview');
     // Already sent, withdrawn, published, superseded by a newer review, or a
     // repo no longer awaiting review: the page hides Send decision for these,
     // and this route can be opened by URL (appverse-planning#50). An update
@@ -99,7 +106,10 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
       // Any Accept is conditional on the duplicate check (A4).
       DuplicateCheck::problems($appDecisions, $duplicates, $names),
     );
-    if ($problems !== []) {
+    // An email can be shown once every app has a decision; the rest of what is
+    // missing is listed above it.
+    $undecided = $appDecisions === [] || array_diff($appDecisions, ReviewProgress::DECISIONS) !== [];
+    if ($problems !== [] && (!$this->previewing || $undecided)) {
       foreach ($problems as $problem) {
         $this->messenger()->addError($problem);
       }
@@ -150,11 +160,25 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
       ];
     }
     $form = parent::buildForm($form, $form_state);
+    if ($this->previewing) {
+      unset($form['actions']['submit']);
+      $form['missing'] = $problems === []
+        ? ['#markup' => '<p>' . $this->t('Nothing is missing. Send it from the review when you are ready.') . '</p>']
+        : [
+          '#theme' => 'item_list',
+          '#title' => $this->t('Before you can send:'),
+          '#items' => $problems,
+          '#attributes' => ['class' => ['arv-preview-missing']],
+        ];
+      $form['missing']['#weight'] = -30;
+    }
     // What sending causes reads before the email, not after it. On a send the
     // moves are listed first (-15) and this closing sentence follows them; on
     // an update the description introduces the list, so it leads.
     $form['description']['#weight'] = $this->updating ? -20 : -14;
-    $form['actions']['submit']['#attributes']['class'] = ['btn', 'primary'];
+    if (isset($form['actions']['submit'])) {
+      $form['actions']['submit']['#attributes']['class'] = ['btn', 'primary'];
+    }
     $form['actions']['cancel']['#attributes']['class'] = ['btn', 'ghost'];
     return $form;
   }
@@ -195,6 +219,9 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
     $repo = $this->review->get('field_arv_repo')->entity;
     if ($this->updating) {
       return $this->t('Update the decision on @repo', ['@repo' => $repo instanceof NodeInterface ? $repo->label() : $this->review->label()]);
+    }
+    if ($this->previewing) {
+      return $this->t('Email preview for @repo', ['@repo' => $repo instanceof NodeInterface ? $repo->label() : $this->review->label()]);
     }
     return ReviewDecision::headline($this->appDecisions, (string) ($repo instanceof NodeInterface ? $repo->label() : $this->review->label()));
   }
@@ -257,6 +284,10 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
   public function submitForm(array &$form, FormStateInterface $form_state): void {
     $response = (string) ($this->review->get('field_arv_contributor_response')->value ?? '');
     $form_state->setRedirectUrl($this->getCancelUrl());
+    // A preview has no button, but a form can be posted without one.
+    if ($this->previewing) {
+      return;
+    }
     // send() and update() check again under a lock: the repo can move, or a
     // second submit arrive, between building the form and submitting it.
     $error = $this->updating ? $this->applier->update($this->review, $response) : $this->applier->send($this->review, $response);
