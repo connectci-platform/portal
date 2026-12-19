@@ -25,4 +25,4 @@ visibility:
   request_path:
     id: request_path
     negate: false
-    pages: "<front>\r\n/knowledge-base\r\n/knowledge-base/overview"
+    pages: "/knowledge-base\r\n/knowledge-base/overview"

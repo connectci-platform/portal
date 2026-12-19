@@ -15,10 +15,18 @@ inputs:
   database:
     description: 'Custom database URL (optional)'
     required: false
-  database_branch:
-    description: 'Branch to download database artifact from'
+  r2_access_key_id:
+    description: 'Cloudflare R2 access key ID for the backups bucket'
     required: false
-    default: 'main'
+  r2_secret_access_key:
+    description: 'Cloudflare R2 secret access key for the backups bucket'
+    required: false
+  r2_endpoint:
+    description: 'Cloudflare R2 S3 endpoint URL for the backups bucket'
+    required: false
+  r2_bucket:
+    description: 'Cloudflare R2 bucket name for the backups bucket'
+    required: false
   github_token:
     description: 'GitHub token for authentication'
     required: true
@@ -35,49 +43,6 @@ inputs:
 runs:
   using: 'composite'
   steps:
-    # Fetch the newest unexpired amp-daily-backup for the branch straight from
-    # the artifacts API. The previous run-listing approach (dawidd6/
-    # action-download-artifact) asked GitHub for successful backupdb runs and
-    # took the first; that endpoint's `status=success` page is not reliably
-    # ordered on a repo with hundreds of runs and sometimes omits the newest
-    # ones entirely, so jobs resolved to a weeks-old run whose artifact had
-    # expired and failed with "no artifacts found" (portal#2212, #2217, #2218).
-    - name: Download database backup
-      # Same event guard as every step that consumes the download; in merge_group
-      # nothing below runs, so a missing artifact must not block the queue.
-      if: inputs.database == '' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
-      shell: bash
-      env:
-        GH_TOKEN: ${{ github.token }}
-        BRANCH: ${{ inputs.database_branch }}
-      run: |
-        set -euo pipefail
-        mkdir -p backups
-        id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=amp-daily-backup&per_page=50" \
-          --jq "[.artifacts[] | select(.expired == false and .workflow_run.head_branch == \"${BRANCH}\")] | sort_by(.created_at) | last | .id")
-        if [ -z "$id" ] || [ "$id" = "null" ]; then
-          if [ "$BRANCH" = "main" ]; then
-            echo "::error::No unexpired amp-daily-backup artifact on main. The nightly backupdb.yml has not succeeded in the last 5 days; check its run history."
-          else
-            echo "::error::No unexpired amp-daily-backup artifact for branch ${BRANCH}. Run backupdb.yml --ref ${BRANCH} and retry."
-          fi
-          exit 1
-        fi
-        echo "Downloading amp-daily-backup artifact $id (branch ${BRANCH})"
-        for attempt in 1 2 3; do
-          if gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/${id}/zip" > backups/amp-daily-backup.zip \
-            && unzip -tq backups/amp-daily-backup.zip >/dev/null; then
-            break
-          fi
-          echo "Download attempt ${attempt} failed; retrying."
-          rm -f backups/amp-daily-backup.zip
-          [ "$attempt" = 3 ] && exit 1
-          sleep 10
-        done
-        unzip -o -q backups/amp-daily-backup.zip -d backups/
-        rm backups/amp-daily-backup.zip
-        ls -la backups/
-
     - name: Setup DDEV Base
       if: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
       uses: ./.github/actions/ddev-base
@@ -86,16 +51,17 @@ runs:
         database: ${{ inputs.database }}
         github_token: ${{ inputs.github_token }}
         amp_uid: ${{ inputs.amp_uid }}
+        r2_access_key_id: ${{ inputs.r2_access_key_id }}
+        r2_secret_access_key: ${{ inputs.r2_secret_access_key }}
+        r2_endpoint: ${{ inputs.r2_endpoint }}
+        r2_bucket: ${{ inputs.r2_bucket }}
 
     - name: Download files
       shell: bash
       if: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
-      env:
-        GITHUB_TOKEN: ${{ inputs.github_token }}
       run: |
-        echo "Downloading fresh files from backup..."
-        ddev exec gh auth status
-        ddev exec vendor/bin/robo gh:pullfiles
+        echo "Downloading fresh files from Cloudflare R2..."
+        vendor/bin/robo cf:pullfiles
 
     - name: Setup Drupal key for GitHub API
       shell: bash

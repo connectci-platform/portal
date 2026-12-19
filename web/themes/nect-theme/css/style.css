@@ -1442,9 +1442,6 @@ a.map-mines { fill: #92A2BD; }
 a.map-northeast { fill: #8473d2; }
 a[class^="map-"]:hover { fill: var(--default-hover); }
 
-.toolbar-tab a { color: #fff !important; }
-.toolbar-tray a { color: #000 !important; }
-
 .above-stretched-link { z-index: 1; position: relative; }
 
 /* Additional styling */
@@ -2837,11 +2834,11 @@ div .collapsiblockTitle {
 
 /* ==========================================================================
    Node edit form: two-column layout with sidebar dropdowns.
-   Overrides stable9 float layout and converts vertical tabs
+   Overrides core node.module.css float layout and converts vertical tabs
    into collapsible details in the sidebar.
    ========================================================================== */
 
-/* Reset stable9 float layout */
+/* Reset core node.module.css float layout */
 .layout-region-node-main,
 .layout-region-node-footer,
 .layout-region-node-secondary {

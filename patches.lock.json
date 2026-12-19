@@ -1,5 +1,5 @@
 {
-    "_hash": "dbb1d13e90339caa4cb95da083c0623eb884b6340081310e3dab87784406ea9d",
+    "_hash": "2def7bf80a762e9cb94e3dcad7c54a4d6fe689d7d71c4a2ba0700495d8be20d0",
     "patches": {
         "drupal/core": [
             {
@@ -71,6 +71,18 @@
                 "description": "current domain name",
                 "url": "patches/currentdomainname.patch",
                 "sha256": "d9cc0d1e90945446fd6afe16c1a22044b065d1e4647521ba4763da671da8c649",
+                "depth": 1,
+                "extra": {
+                    "provenance": "patches-file:composer.patches.json"
+                }
+            }
+        ],
+        "drupal/jsonapi_views": [
+            {
+                "package": "drupal/jsonapi_views",
+                "description": "ViewsResource fatals (500) when the view preview is NULL, e.g. a contextual argument fails validation (regression from #3202583 in 1.2.0)",
+                "url": "patches/jsonapi_views-null-view-preview.patch",
+                "sha256": "5c3b769809d686fb44ac4e3e5c3a965cc145f991192281eeae7a49d40130d540",
                 "depth": 1,
                 "extra": {
                     "provenance": "patches-file:composer.patches.json"

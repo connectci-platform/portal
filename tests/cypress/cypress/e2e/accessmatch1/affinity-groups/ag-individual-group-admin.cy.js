@@ -23,9 +23,8 @@ describe("Admin user tests the Individual Affinity Groups", () => {
 
     cy.get('.page-title').contains('ACCESS Support');
 
-    // click the Edit tab in the tabs available to admins
-    cy.get('.tabs')
-      .contains("Edit")
+    // click the Edit button in the Navigation top bar
+    cy.getTopBarEdit()
       .should('have.attr', 'href', '/node/327/edit')
       .click();
 
@@ -122,7 +121,7 @@ function create_dummy_ci_link() {
   });
   // tag "ACCESS-account" is selected
   cy.get('span[data-tid="733"]').click();
-  cy.get('.form-item-domain').find('.select2-search__field').type('ACCESS{enter}');
+  cy.choicesPick('.form-item-domain select', 'ACCESS');
   cy.get('#edit-submit').click();
 }
 

@@ -10,7 +10,6 @@
 use Drupal\Component\Utility\Html;
 use Drupal\Component\Utility\UrlHelper;
 use Drupal\Core\Form\FormStateInterface;
-use Drupal\Core\Url;
 use Drupal\user\Entity\User;
 
 /**
@@ -138,17 +137,6 @@ function ood_template_preprocess_default_variables_alter(&$variables) {
 /**
  *
  */
-function ood_preprocess_menu_local_task(&$variables) {
-  /** @var \Drupal\Core\Url $url */
-  $url = $variables['link']['#url'];
-  if ($url instanceof Url && $url->getRouteName() == 'role_delegation.edit_form') {
-    $variables['link']['#options']['attributes']['class'][] = 'd-none';
-  }
-}
-
-/**
- *
- */
 function ood_preprocess_menu(&$variables) {
   $user = User::load(\Drupal::currentUser()->id());
   $variables['attributes']['uname'] = $user->getDisplayName();
@@ -191,22 +179,6 @@ function ood_preprocess_node__organization(&$variables) {
   $node = $variables['node'];
   $variables['field_type'] = $node->field_type->view();
   $variables['field_organization_tags'] = $node->field_organization_tags->view();
-}
-
-/**
- * Implements hook_preprocess_toolbar().
- *
- * Fix accessibility issue where the admin toolbar's outer wrapper uses
- * role="group" (not a landmark), causing axe-core to flag the toolbar
- * content as not contained by any landmark. Switching to role="navigation"
- * makes the wrapper itself a landmark. The existing aria-label
- * ("Site administration toolbar") distinguishes it from the inner
- * <nav id="toolbar-bar"> which is labelled "Toolbar items".
- */
-function ood_preprocess_toolbar(&$variables) {
-  if (isset($variables['attributes']['role']) && $variables['attributes']['role'] === 'group') {
-    $variables['attributes']['role'] = 'navigation';
-  }
 }
 
 /**

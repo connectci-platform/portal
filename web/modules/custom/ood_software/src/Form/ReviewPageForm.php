@@ -49,6 +49,7 @@ use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Drupal\ood_software\Service\AppverseReviewService;
+use Drupal\ood_software\Service\SendChecklist;
 use Drupal\user\UserInterface;
 use Drupal\Component\Render\MarkupInterface;
 use Drupal\Core\Entity\FieldableEntityInterface;
@@ -216,7 +217,8 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     }
     $node = $fresh;
     $this->node = $node;
-    $isReviewer = $this->currentUser->hasPermission(self::REVIEWER_PERMISSION);
+    // The permission, or being the repo's assigned reviewer (D8-3095).
+    $isReviewer = $this->reviewAssignment->canReview($this->currentUser, $node)->isAllowed();
     $repo = $node->get('field_arv_repo')->entity;
     $isContributor = $repo instanceof NodeInterface
       && $this->currentUser->isAuthenticated()
@@ -229,8 +231,9 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     // The duplicate check is the reviewer's alone.
     $page = $this->buildPage($node, $reviewerView);
     // Once the decision is sent the review is a record of it: the reviewer
-    // keeps the internal notes, the assignee and the actions, and the rest is
-    // read-only (the decision-sent view, appverse-planning#51, #56).
+    // keeps the internal notes, the assignee, the Public Summary (D8-3192) and
+    // the actions, and the rest is read-only (the decision-sent view,
+    // appverse-planning#51, #56).
     $canEdit = $reviewerView && !$page['decision']['sent'];
     // ?update=1 reopens the decisions and the response of a sent decision,
     // while it can still be updated (appverse-planning#56).
@@ -354,17 +357,24 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       $this->addDecisionElements($form, $page, $node);
       $this->addDuplicateElements($form, $page);
     }
+    else {
+      $this->addAssessmentElement($form, $page);
+    }
 
     // The repo's reviewer, kept across rounds (appverse-planning#33).
     if ($repo instanceof NodeInterface) {
       $assignee = $this->reviewAssignment->assignee($repo);
+      // Only users with the permission change the reviewer (D8-3095); anyone
+      // active can be picked, not just the hub's shortlist.
       $form['assignee'] = [
-        '#type' => 'select',
+        '#type' => 'entity_autocomplete',
+        '#target_type' => 'user',
+        '#selection_settings' => ['include_anonymous' => FALSE, 'filter' => ['type' => '_none']],
         '#title' => $this->t('Reviewer'),
         '#title_display' => 'invisible',
-        '#options' => $this->reviewAssignment->reviewers(),
-        '#empty_option' => $this->t('- Unassigned -'),
-        '#default_value' => $assignee ? $assignee->id() : '',
+        '#placeholder' => $this->t('Unassigned'),
+        '#default_value' => $assignee,
+        '#access' => $this->reviewAssignment->canAssign($this->currentUser),
       ];
     }
 
@@ -413,12 +423,13 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
           'title' => $this->t('Re-submit the repo for its contributor, as their Re-submit button does: a new automated check on the latest commit, and round @n.', ['@n' => $this->repoProgress->facts($repo)['round'] + 1]),
         ],
         '#submit' => ['::startNextRound'],
-        '#limit_validation_errors' => [],
+        // What the reviewer may have typed and not saved (D8-3192).
+        '#limit_validation_errors' => [['assessment'], ['new_note']],
       ];
     }
     $form['actions']['save'] = [
       '#type' => 'submit',
-      '#value' => $canEdit ? $this->t('Save draft') : $this->t('Save note'),
+      '#value' => $canEdit ? $this->t('Save draft') : $this->t('Save'),
       '#access' => !$updating,
       '#attributes' => ['class' => ['btn', 'ghost']],
     ];
@@ -427,7 +438,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     // superseded review (a newer one of the same repo exists; deciding on
     // stale findings is the wrong review), and not once a decision is sent.
     if (!$page['decision']['sent'] && $page['state'] !== 'published' && empty($page['superseded_by']) && !$page['withdrawn']) {
-      $form['actions']['send_decision'] = $this->sendButton($page, $form_state);
+      $form['actions']['send_decision'] = $this->sendButton($form, $page, $form_state);
     }
     return $form;
   }
@@ -568,6 +579,21 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       $this->addProseElement($form, $finding);
     }
 
+    $this->addAssessmentElement($form, $page);
+  }
+
+  /**
+   * The Public Summary: until the decision is sent, and after it too.
+   *
+   * It is not part of what the contributor was sent, so it stays editable on
+   * a sent review (D8-3192).
+   *
+   * @param array<string, mixed> $form
+   *   The form.
+   * @param array<string, mixed> $page
+   *   The page data.
+   */
+  protected function addAssessmentElement(array &$form, array $page): void {
     $form['assessment'] = [
       '#type' => 'textarea',
       '#title' => $this->t('Public summary'),
@@ -577,9 +603,16 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       '#attributes' => ['placeholder' => $this->t('The published assessment, in your words…')],
       // Where it ends up (appverse-planning#53): this one is public, which the
       // placeholder alone did not make clear.
-      '#description' => $this->t('Published on the public review when the app is published.'),
+      '#description' => $page['decision']['sent']
+        ? $this->t('Shown on the public review while the app is in the catalog; a change shows there as soon as you save. The contributor is not emailed.')
+        : $this->t('Published on the public review when the app is published.'),
       '#description_display' => 'before',
     ];
+    if ($page['decision']['sent']) {
+      // What is saved, for the script that asks before an unsaved change is
+      // left behind: a refused save shows what was typed again (D8-3192).
+      $form['assessment']['#attributes']['data-arv-saved'] = $page['assessment'];
+    }
   }
 
   /**
@@ -736,6 +769,12 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       }
     }
     $this->setText($this->node, 'field_arv_contributor_response', $values['response'] ?? '');
+    $note = trim((string) ($values['new_note'] ?? ''));
+    if ($note !== '') {
+      $this->addNote($this->node, $note);
+      // Confirm rebuilds the page from what was posted; the note is saved.
+      self::setInputValue($form_state, ['new_note'], '');
+    }
     $this->reviewSaver->save($this->node, 'Review page: decision update drafted by ' . $this->currentUser->getDisplayName());
   }
 
@@ -755,11 +794,28 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
    */
   public function startNextRound(array &$form, FormStateInterface $form_state): void {
     $form_state->setRedirect('ood_software.review_page', ['node' => $this->node->id()]);
+    // The button skips validation (#limit_validation_errors), so the reviewer
+    // check in validateAssignee() never runs for it: a reviewer unassigned
+    // since the page loaded must not start a round (D8-3095).
+    if (!$this->reviewAssignment->canReview($this->currentUser, $this->node)->isAllowed()) {
+      $this->messenger()->addError($this->t('You cannot work on this review.'));
+      return;
+    }
     $ref = $this->node->get('field_arv_repo')->target_id;
     $repo = $ref ? $this->entityTypeManager->getStorage('node')->loadUnchanged($ref) : NULL;
     if (!$repo instanceof NodeInterface || ($repo->get('moderation_state')->value ?? '') !== 'needs_adjustment') {
       $this->messenger()->addError($this->t('The repo is no longer waiting on its contributor, so there is no next round to start.'));
       return;
+    }
+    // A summary or note typed and not saved goes with this review.
+    $values = $form_state->getValues();
+    $change = $this->saveSummaryAfterDecision($this->node, $values);
+    $note = trim((string) ($values['new_note'] ?? ''));
+    if ($note !== '') {
+      $this->addNote($this->node, $note);
+    }
+    if ($change !== NULL || $note !== '') {
+      $this->reviewSaver->save($this->node, 'Review page: saved by ' . $this->currentUser->getDisplayName() . ($change !== NULL ? '; ' . $change : ''));
     }
     // The hub's send-for-review: the transition, its notification to
     // reviewers and the AI run it dispatches.
@@ -767,31 +823,48 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
   }
 
   /**
-   * The send button: it names the decision and stays disabled, with the
-   * reason beside it, until the decision is complete (appverse-planning#52).
+   * Preview email and the send button, with what is left to do before sending.
    *
-   * The page's script relabels it as the reviewer chooses. Drupal knows which
-   * submit was pressed by its posted label, so on submit the label is the one
-   * posted. Disabled is a plain attribute, not #disabled, which would make
-   * Drupal ignore the press once the script had enabled the button.
+   * Both save the page first. The preview opens once every app is decided;
+   * the send button waits for everything on the list (D8-3193). The script
+   * keeps the two and the list current as the reviewer works.
    *
+   * The send button names the decision, and Drupal knows which submit was
+   * pressed by its posted label, so on submit the label is the one posted.
+   * Disabled is a plain attribute, not #disabled, which would make Drupal
+   * ignore the press once the script had enabled the button.
+   *
+   * @param array<string, mixed> $form
+   *   The form so far, with its decision controls.
    * @param array<string, mixed> $page
    *   The page data.
    * @param \Drupal\Core\Form\FormStateInterface $form_state
-   *   The form state, for the label posted with a press.
+   *   The form state.
    *
    * @return array<string, mixed>
-   *   A render array.
+   *   The elements.
    */
-  protected function sendButton(array $page, FormStateInterface $form_state): array {
-    $decisions = [];
-    $duplicates = [];
+  protected function sendButton(array $form, array $page, FormStateInterface $form_state): array {
+    $apps = [];
     foreach ($page['apps'] as $app) {
-      $decisions[(string) $app['pid']] = $app['conclusion'] ?? NULL;
-      $duplicates[(string) $app['pid']] = $app['duplicate']['outcome'] ?? NULL;
+      $pid = (string) $app['pid'];
+      $decision = $app['conclusion'] ?? NULL;
+      $outcome = $app['duplicate']['outcome'] ?? NULL;
+      $apps[$pid] = [
+        'name' => (string) $app['name'],
+        // One saved below its floor is not offered, so it is not decided.
+        'decision' => isset($form['conclusion'][$pid]['#options'][$decision ?? '']) ? $decision : NULL,
+        'outcome' => $outcome,
+        'note' => (string) ($app['duplicate']['note'] ?? ''),
+        'backed' => $app['catalog']['backed'] ?? TRUE,
+        // As validatePage(): a saved one stands while it is unchanged.
+        'kept' => $outcome === 'none',
+      ];
     }
-    $blocker = ReviewDecision::sendBlocker($decisions, (string) $page['response'])
-      ?? (DuplicateCheck::problems($decisions, $duplicates) !== [] ? $this->t('Record the duplicate check for each app you accept first.') : NULL);
+    /** @var list<string|null> $decisions */
+    $decisions = array_column($apps, 'decision');
+    $undecided = $apps === [] || array_diff($decisions, ReviewProgress::DECISIONS) !== [];
+    $missing = SendChecklist::missing($apps, (string) $page['response']);
     $single = [];
     foreach (ReviewProgress::DECISIONS as $d) {
       $single[$d] = (string) ReviewDecision::sendLabel(['x' => $d]);
@@ -802,7 +875,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       'data-labels' => json_encode([
         'none' => (string) ReviewDecision::sendLabel([]),
         'single' => $single,
-        'mixed' => (string) $this->t('Send decisions (@summary)'),
+        'mixed' => (string) $this->t('Send decisions (@summary)…'),
         'count' => [
           'accept' => (string) $this->t('@count accepted'),
           'accept_with_suggestions' => (string) $this->t('@count accepted with suggestions'),
@@ -810,17 +883,25 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
           'reject' => (string) $this->t('@count declined'),
         ],
       ]),
-      'data-reasons' => json_encode([
-        'undecided' => (string) $this->t('Choose a decision for every app first.'),
-        'response' => (string) $this->t('Write the response to the contributor first.'),
-        'duplicate' => (string) $this->t('Record the duplicate check for each app you accept first.'),
+      'data-checklist' => json_encode([
+        'apps' => array_map(static fn (array $app): array => array_intersect_key($app, ['name' => 1, 'backed' => 1, 'kept' => 1]), $apps) ?: new \stdClass(),
+        'texts' => SendChecklist::texts(),
       ]),
       'aria-describedby' => 'arv-send-reason',
     ];
-    if ($blocker !== NULL) {
+    if ($missing !== []) {
       $attributes['disabled'] = 'disabled';
     }
     return [
+      'preview' => [
+        '#type' => 'submit',
+        '#name' => 'preview_email',
+        '#value' => $this->t('Preview email'),
+        '#attributes' => [
+          'class' => ['btn', 'ghost', 'arv-preview'],
+          'title' => $this->t('Saves your work and shows the email. Nothing is sent.'),
+        ] + ($undecided ? ['disabled' => 'disabled'] : []),
+      ],
       'button' => [
         '#type' => 'submit',
         '#name' => 'send_decision',
@@ -830,10 +911,24 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
         '#attributes' => $attributes,
       ],
       'reason' => [
+        '#type' => 'container',
+        '#attributes' => ['id' => 'arv-send-reason', 'class' => ['arv-send-reason']] + ($missing === [] ? ['hidden' => 'hidden'] : []),
+        'title' => ['#markup' => '<p>' . $this->t('Before you can send:') . '</p>'],
+        'list' => [
+          '#theme' => 'item_list',
+          '#items' => array_map(static fn (array $item): array => $item['target'] === '' ? ['#markup' => $item['text']] : [
+            '#type' => 'link',
+            '#title' => $item['text'],
+            '#url' => Url::fromUserInput('#' . $item['target']),
+          ], $missing),
+        ],
+      ],
+      // Says how much is left as that changes: the button that the list
+      // describes is disabled, so it never takes focus to read it out.
+      'status' => [
         '#type' => 'html_tag',
-        '#tag' => 'span',
-        '#value' => $blocker ?? '',
-        '#attributes' => ['id' => 'arv-send-reason', 'class' => ['arv-send-reason']],
+        '#tag' => 'p',
+        '#attributes' => ['class' => ['arv-send-status', 'visually-hidden'], 'role' => 'status'],
       ],
     ];
   }
@@ -848,8 +943,9 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     $messages = $this->messenger()->messagesByType('status');
     // Changes to automated findings, for the revision log.
     $changes = [];
-    // Once the decision is sent only the notes and the assignee are saved:
-    // the rest is the record of what was sent (appverse-planning#51, #56).
+    // Once the decision is sent only the notes, the assignee and the Public
+    // Summary are saved: the rest is the record of what was sent
+    // (appverse-planning#51, #56).
     if (ReviewDecisionApplier::sent($node) === NULL) {
       foreach ($node->get('field_arv_verdicts')->referencedEntities() as $verdict) {
         $pid = $verdict->id();
@@ -893,31 +989,27 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       $this->setText($node, 'field_arv_contributor_response', $values['response'] ?? '');
       $this->setText($node, 'field_arv_assessment', $values['assessment'] ?? '');
     }
+    else {
+      $changes[] = $this->saveSummaryAfterDecision($node, $values);
+    }
     $repo = $node->get('field_arv_repo')->entity;
     if ($repo instanceof NodeInterface) {
       $uid = ($values['assignee'] ?? '') !== '' ? (int) $values['assignee'] : NULL;
+      $canAssign = $this->reviewAssignment->canAssign($this->currentUser);
       // The first save of the review assigns the saver when nobody is
       // assigned (appverse-planning#47); assign() refuses a non-reviewer.
       if ($uid === NULL && ($node->get('moderation_state')->value ?? '') === 'draft' && $this->reviewAssignment->assignee($repo) === NULL) {
         $uid = (int) $this->currentUser->id();
       }
-      if (array_key_exists('assignee', $values) || $uid !== NULL) {
+      // Only a user with the permission changes the reviewer (D8-3095).
+      if ($canAssign && (array_key_exists('assignee', $values) || $uid !== NULL)) {
         $this->reviewAssignment->assign($repo, $uid);
       }
     }
 
     $noteText = trim((string) ($values['new_note'] ?? ''));
     if ($noteText !== '') {
-      $note = Paragraph::create([
-        'type' => 'review_note',
-        'field_rvn_author' => $this->currentUser->id(),
-        'field_rvn_at' => $this->time->getRequestTime(),
-        'field_rvn_text' => ['value' => $noteText, 'format' => 'plain_text'],
-      ]);
-      $note->save();
-      $notes = $node->get('field_arv_internal_notes')->getValue();
-      $notes[] = ['target_id' => $note->id(), 'target_revision_id' => $note->getRevisionId()];
-      $node->set('field_arv_internal_notes', $notes);
+      $this->addNote($node, $noteText);
     }
 
     // The reviewer's first save starts the Review step: an imported (draft)
@@ -930,10 +1022,14 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     // review's own revision: a new one would copy every paragraph (D8-3136).
     $log = $form_state->get('arv_stamp') ?? 'Review page: saved by ' . $this->currentUser->getDisplayName();
     $this->reviewSaver->save($node, $log . ($changes !== [] ? '; ' . implode('; ', $changes) : ''));
-    // The send button saves, then goes on to the email preview.
-    if (($form_state->getTriggeringElement()['#name'] ?? '') === 'send_decision') {
-      $this->messenger()->addStatus($this->t('Your edits are saved. Nothing is sent until you confirm.'));
-      $form_state->setRedirect('ood_software.review_decision', ['node' => $node->id()]);
+    // Both save, then show the email. Only the send button's page can send it.
+    $pressed = $form_state->getTriggeringElement()['#name'] ?? '';
+    if ($pressed === 'send_decision' || $pressed === 'preview_email') {
+      $preview = $pressed === 'preview_email';
+      $this->messenger()->addStatus($preview
+        ? $this->t('Your edits are saved.')
+        : $this->t('Your edits are saved. Nothing is sent until you confirm.'));
+      $form_state->setRedirect('ood_software.review_decision', ['node' => $node->id()], $preview ? ['query' => ['preview' => 1]] : []);
       return;
     }
     // Back to what the reviewer was working on: what a handler put in
@@ -951,7 +1047,8 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
         // assign() saves its own copy of the repo.
         $saved = $this->entityTypeManager->getStorage('node')->loadUnchanged($repo->id());
         $assignee = $saved instanceof NodeInterface ? $this->reviewAssignment->assignee($saved) : NULL;
-        self::setInputValue($form_state, ['assignee'], $assignee ? (string) $assignee->id() : '');
+        // An entity autocomplete reads "Name (uid)".
+        self::setInputValue($form_state, ['assignee'], $assignee ? $assignee->getDisplayName() . ' (' . $assignee->id() . ')' : '');
       }
       self::setInputValue($form_state, ['arv_revision'], self::pageToken($node));
       $form_state->set('arv_announce', $form_state->get('arv_announce') ?? (string) $this->t('Saved.'));
@@ -1007,7 +1104,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
   /**
    * Puts each errored field's message after it, below $tree.
    *
-   * @param array<string, mixed> $tree
+   * @param array<mixed> $tree
    *   A group of elements, changed in place.
    */
   protected static function markFieldErrors(array &$tree): void {
@@ -2438,6 +2535,12 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
    */
   public function validateDeleteFinding(array &$form, FormStateInterface $form_state): void {
     $this->startRequest($form, $form_state);
+    // This handler replaces validateForm(), so it repeats its reviewer check
+    // (D8-3095).
+    if (!$this->reviewAssignment->canReview($this->currentUser, $this->node)->isAllowed()) {
+      $form_state->setErrorByName('', $this->t('You cannot work on this review.'));
+      return;
+    }
     $pid = (string) ($form_state->getTriggeringElement()['#finding_pid'] ?? '');
     if (!$this->validatePage($form, $form_state, $pid)) {
       return;
@@ -2540,8 +2643,35 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
    */
   public function validateForm(array &$form, FormStateInterface $form_state): void {
     $this->startRequest($form, $form_state);
+    $this->validateAssignee($form_state);
     if ($this->validatePage($form, $form_state)) {
       $this->noteErrorFocus($form_state);
+    }
+  }
+
+  /**
+   * Refuses a reviewer who cannot be assigned, or a save by a non-reviewer.
+   *
+   * The form can be restored from the cache for someone who no longer works
+   * this review, so the save is checked again here (D8-3095).
+   */
+  protected function validateAssignee(FormStateInterface $form_state): void {
+    $node = $this->node ?? NULL;
+    if ($node instanceof NodeInterface && !$this->reviewAssignment->canReview($this->currentUser, $node)->isAllowed()) {
+      $form_state->setErrorByName('', $this->t('You cannot work on this review.'));
+      return;
+    }
+    if (!$node instanceof NodeInterface || !$this->reviewAssignment->canAssign($this->currentUser)) {
+      return;
+    }
+    $repo = $node->get('field_arv_repo')->entity;
+    $raw = $form_state->getValue('assignee');
+    if (!$repo instanceof NodeInterface || $raw === NULL || $raw === '') {
+      return;
+    }
+    $current = $this->reviewAssignment->assignee($repo);
+    if ((int) $raw !== (int) ($current?->id() ?? 0) && !$this->reviewAssignment->canBeAssigned((int) $raw, $repo)) {
+      $form_state->setErrorByName('assignee', $this->t('That person cannot be assigned: they must be an active user who does not own this repo.'));
     }
   }
 
@@ -2799,6 +2929,54 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     }
     $this->setText($finding, 'field_rvf_reviewer_prose', $values['prose'][$pid]);
     $finding->save();
+  }
+
+  /**
+   * Sets a sent review's Public Summary (D8-3192); the caller saves it.
+   *
+   * It is not in the email the contributor was sent, so it can still change.
+   * Review page saves make no revision (ReviewSaver), so the earlier text is
+   * kept in an internal note.
+   *
+   * @param \Drupal\node\NodeInterface $review
+   *   The review.
+   * @param array<string, mixed> $values
+   *   The form's values; without a summary nothing changes.
+   *
+   * @return string|null
+   *   The change, for the log, or NULL when there is none.
+   */
+  protected function saveSummaryAfterDecision(NodeInterface $review, array $values): ?string {
+    if (!array_key_exists('assessment', $values)) {
+      return NULL;
+    }
+    // A browser posts line breaks as CRLF.
+    $plain = static fn (string $text): string => trim(str_replace("\r\n", "\n", $text));
+    $earlier = $plain((string) ($review->get('field_arv_assessment')->value ?? ''));
+    if ($plain((string) $values['assessment']) === $earlier) {
+      return NULL;
+    }
+    $this->setText($review, 'field_arv_assessment', (string) $values['assessment']);
+    if ($earlier !== '') {
+      $this->addNote($review, "Public Summary changed after the decision. It was:\n\n" . $earlier);
+    }
+    return 'changed the public summary';
+  }
+
+  /**
+   * Adds an internal note by the current user; the caller saves the review.
+   */
+  protected function addNote(NodeInterface $review, string $text): void {
+    $note = Paragraph::create([
+      'type' => 'review_note',
+      'field_rvn_author' => $this->currentUser->id(),
+      'field_rvn_at' => $this->time->getRequestTime(),
+      'field_rvn_text' => ['value' => $text, 'format' => 'plain_text'],
+    ]);
+    $note->save();
+    $notes = $review->get('field_arv_internal_notes')->getValue();
+    $notes[] = ['target_id' => $note->id(), 'target_revision_id' => $note->getRevisionId()];
+    $review->set('field_arv_internal_notes', $notes);
   }
 
   /**

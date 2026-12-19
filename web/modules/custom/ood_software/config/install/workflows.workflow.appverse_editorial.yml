@@ -25,7 +25,7 @@ type_settings:
       label: 'Needs Adjustment'
       weight: 7
       published: false
-      default_revision: true
+      default_revision: false
     published:
       label: Published
       weight: 0
@@ -65,6 +65,12 @@ type_settings:
         - ready_for_review
       to: draft
       weight: 0
+    keep_adjusting:
+      label: 'Save, keep in Needs adjustment'
+      from:
+        - needs_adjustment
+      to: needs_adjustment
+      weight: 10
     publish:
       label: Publish
       from:

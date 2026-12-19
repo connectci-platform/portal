@@ -73,21 +73,20 @@ describe("Anonymous user tests the Individual Affinity Groups page", () => {
     cy.get('.block-access-affinitygroup.block-ci-community')
       .contains('Ask.CI Recent Topics');
 
-    // should have 6 rows (including header)
-    cy.get('table[id="ask-ci"]').find('tr').should('have.length', 6);
+    // stored topics change over time, so check structure only: header row + 1 to 5 topic rows
+    cy.get('table[id="ask-ci"]').find('tr').its('length').should('be.within', 2, 6);
 
-    // check each row has link to ask.ci
-    cy.get('table[id="ask-ci"]')
-      .find('tr')
+    // check each topic links to ask.ci
+    cy.get('table[id="ask-ci"] tbody')
       .find('a')
+      .should('have.length.at.least', 1)
       .each(($a) => cy.wrap($a)
         .should('have.attr', 'href')
-        .and('contain', 'https://ask.cyberinfrastructure.org'));
+        .and('match', /^https:\/\/ask\.cyberinfrastructure\.org\/t\//));
 
     // and button to Ask.CI
     cy.get('.block-access-affinitygroup.block-ci-community')
       .contains('View on Ask.CI')
-      .should('have.attr', 'href')
-      .and('contain', 'https://ask.cyberinfrastructure.org/c/access-forums/access-support/');
+      .should('have.attr', 'href', 'https://ask.cyberinfrastructure.org/c/access-forums/access-support/73');
   });
 });

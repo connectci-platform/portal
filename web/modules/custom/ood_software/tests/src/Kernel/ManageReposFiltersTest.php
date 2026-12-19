@@ -18,6 +18,8 @@ use Drupal\views\ResultRow;
 use Drupal\views\ViewExecutable;
 use Drupal\views\Views;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Session\Session;
+use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
 
 /**
  * Covers the my_appverse:page_admin filters reworked in D8-2927.
@@ -40,9 +42,9 @@ class ManageReposFiltersTest extends KernelTestBase {
     'system', 'user', 'node', 'field', 'text', 'filter', 'options',
     'datetime', 'link', 'taxonomy', 'path', 'path_alias',
     'content_moderation', 'workflows', 'key', 'flag', 'views', 'file', 'ood_software',
-    // page_admin's exposed form is Better Exposed Filters with Select2, and
-    // Views has no fallback for a missing exposed-form plugin.
-    'better_exposed_filters', 'select2',
+    // page_admin's exposed form is Better Exposed Filters with the Choices
+    // widget, and Views has no fallback for a missing exposed-form plugin.
+    'better_exposed_filters', 'choices_ui',
   ];
 
   /**
@@ -664,10 +666,13 @@ class ManageReposFiltersTest extends KernelTestBase {
   }
 
   /**
-   * Both read the default revision's state, so a forward draft is in neither.
+   * Both see a live repo's review on its forward revision (D8-2882).
+   *
+   * ready_for_review is not a default-revision state, so the repo stays
+   * published by default; both filters must still list it, and agree.
    */
-  public function testNeedsAttentionAgreesWithReadyForReviewOnForwardDraft(): void {
-    $repo = $this->makeRepo('Live with a forward draft', 'published');
+  public function testNeedsAttentionAgreesWithReadyForReviewOnPendingReview(): void {
+    $repo = $this->makeRepo('Live with a pending review', 'published');
     $repo->set('moderation_state', 'ready_for_review');
     $repo->save();
     // The forward revision is not the default one.
@@ -677,8 +682,8 @@ class ManageReposFiltersTest extends KernelTestBase {
     $this->assertInstanceOf(NodeInterface::class, $default);
     $this->assertSame('published', $default->get('moderation_state')->value);
 
-    $this->assertSame([], $this->runModeration(['appverse_editorial-ready_for_review']));
-    $this->assertSame([], $this->runModeration(['needs_attention']));
+    $this->assertSame([(int) $repo->id()], $this->runModeration(['appverse_editorial-ready_for_review']));
+    $this->assertSame([(int) $repo->id()], $this->runModeration(['needs_attention']));
   }
 
   /**
@@ -720,14 +725,14 @@ class ManageReposFiltersTest extends KernelTestBase {
     return $view->exposed_widgets;
   }
 
-  public function testPageAdminExposedFormIsBefWithSelect2(): void {
+  public function testPageAdminExposedFormIsBefWithChoices(): void {
     $admin = $this->getPageAdminView();
     $exposedForm = $admin->display_handler->getPlugin('exposed_form');
     $this->assertSame('bef', $exposedForm->getPluginId());
     $this->assertInstanceOf(BetterExposedFilters::class, $exposedForm);
     $bef = $exposedForm->options['bef']['filter'];
     foreach (['moderation_state', 'ood_ai_report', 'ood_assigned_reviewer', 'field_repo_organization_target_id', 'ood_repo_software_used', 'field_repo_validation_st_value'] as $filter) {
-      $this->assertSame('bef_select2', $bef[$filter]['plugin_id'] ?? NULL, "$filter uses Select2");
+      $this->assertSame('choices', $bef[$filter]['plugin_id'] ?? NULL, "$filter uses Choices");
     }
 
     $user = Views::getView('my_appverse');
@@ -737,9 +742,11 @@ class ManageReposFiltersTest extends KernelTestBase {
 
   public function testModerationOptionsStillTrimmed(): void {
     $form = $this->exposedForm()['moderation_group'];
-    // The select2 element turns itself back into #type select once processed,
-    // for validation; its #select2 settings are what make it render as one.
-    $this->assertArrayHasKey('#select2', $form['moderation_state']);
+    // The Choices widget keeps a plain select; its js-choices class and
+    // library are what make it render as one.
+    $this->assertSame('select', $form['moderation_state']['#type']);
+    $this->assertContains('js-choices', $form['moderation_state']['#attributes']['class'] ?? []);
+    $this->assertContains('choices_ui/choices', $form['moderation_state']['#attached']['library'] ?? []);
     $keys = [];
     array_walk_recursive($form['moderation_state']['#options'], static function ($label, $key) use (&$keys): void {
       $keys[] = (string) $key;
@@ -783,7 +790,7 @@ class ManageReposFiltersTest extends KernelTestBase {
   public function testAllLinkReplacesShowAllStates(): void {
     $group = $this->exposedForm()['moderation_group'];
     $all = $group['moderation_state_links']['all'];
-    $this->assertArrayNotHasKey('clear', $group['moderation_state_links']);
+    $this->assertArrayHasKey('clear', $group['moderation_state_links']);
     $this->assertContains('appverse-hub-select-all', $all['#attributes']['class']);
     $this->assertSame('moderation_state', $all['#attributes']['data-select-all']);
     $this->assertSame('All', (string) $all['#title']);
@@ -807,8 +814,101 @@ class ManageReposFiltersTest extends KernelTestBase {
     }
     $this->assertStringNotContainsString('data-select-all="assigned"', $html);
     $this->assertStringContainsString('title="Selecting every report status', $html);
-    // Clearing the moderation box would bring the default queue back.
-    $this->assertStringNotContainsString('data-select-clear="moderation_state"', $html);
+    // An emptied moderation box now applies as All (D8-2930), so it has Clear.
+    $this->assertStringContainsString('data-select-clear="moderation_state"', $html);
+    // Clear is script-only, so it is hidden beside the All link's href.
+    $this->assertMatchesRegularExpression('#<span class="appverse-hub-select-clear-part" hidden>.*?data-select-clear="moderation_state"#s', $html);
+  }
+
+  /**
+   * An emptied moderation box, submitted, returns every state (D8-2930).
+   */
+  public function testClearedModerationWithMarkerReturnsEveryState(): void {
+    $expected = [];
+    foreach (['draft', 'published', 'archived', 'needs_adjustment', 'ready_for_review'] as $state) {
+      $expected[] = (int) $this->makeRepo(ucfirst($state), $state)->id();
+    }
+    sort($expected);
+    foreach ([['ms' => '1'], ['ms' => '1', 'moderation_state' => []]] as $input) {
+      $nids = $this->runPageAdmin($input);
+      sort($nids);
+      $this->assertSame($expected, $nids);
+    }
+  }
+
+  /**
+   * Without the marker there is no submitted form, so the default applies.
+   */
+  public function testNoMarkerKeepsNeedsAttentionDefault(): void {
+    $ready = $this->makeRepo('Ready', 'ready_for_review');
+    $this->makeRepo('Draft', 'draft');
+    $this->assertSame([(int) $ready->id()], $this->runPageAdmin());
+    // Another filter's input alone is not a cleared box either.
+    $this->assertSame([(int) $ready->id()], $this->runPageAdmin(['title' => 'a']));
+  }
+
+  /**
+   * A marker with a chosen state keeps that state.
+   */
+  public function testMarkerWithStateKeepsState(): void {
+    $this->makeRepo('Ready', 'ready_for_review');
+    $draft = $this->makeRepo('Draft', 'draft');
+    $input = ['ms' => '1', 'moderation_state' => ['appverse_editorial-draft']];
+    $this->assertSame([(int) $draft->id()], $this->runPageAdmin($input));
+  }
+
+  /**
+   * The cleared, submitted form shows every state chip and carries the marker.
+   */
+  public function testClearedModerationRendersEveryChip(): void {
+    $view = Views::getView('my_appverse');
+    $view->setDisplay('page_admin');
+    $view->setExposedInput(['ms' => '1']);
+    $view->build();
+    $element = $view->exposed_widgets['moderation_group']['moderation_state'];
+    $states = [];
+    array_walk_recursive($element['#options'], static function ($label, $key) use (&$states): void {
+      if (str_starts_with((string) $key, 'appverse_editorial-')) {
+        $states[] = (string) $key;
+      }
+    });
+    $this->assertNotEmpty($states);
+    $html = (string) \Drupal::service('renderer')->renderInIsolation($view->exposed_widgets);
+    $this->assertSame(count($states), preg_match_all('#<option value="appverse_editorial-[^"]*"[^>]* selected="selected"#', $html));
+    $this->assertMatchesRegularExpression('#<input[^>]*name="ms"[^>]*value="1"|<input[^>]*value="1"[^>]*name="ms"#', $html);
+  }
+
+  /**
+   * The single selects have no blank option beside All (D8-2930).
+   */
+  public function testSingleSelectsHaveNoBlankOption(): void {
+    $view = Views::getView('my_appverse');
+    $view->setDisplay('page_admin');
+    $view->build();
+    // Organization and Validation status need field config this test does not
+    // import, so their widgets are absent here; they take the same code path
+    // as the two that are present.
+    $names = array_values(array_filter(
+      ['assigned', 'organization', 'software', 'validation_status'],
+      static fn (string $name) => isset($view->exposed_widgets[$name]),
+    ));
+    $this->assertContains('assigned', $names);
+    $this->assertContains('software', $names);
+    foreach ($names as $name) {
+      $widget = $view->exposed_widgets[$name];
+      $this->assertContains('js-choices', $widget['#attributes']['class'] ?? [], $name);
+      // All is the option shown when nothing is picked, labeled "- Any -";
+      // a placeholder would add a blank row to the Choices dropdown.
+      $this->assertSame('- Any -', (string) ($widget['#options']['All'] ?? ''), $name);
+      $this->assertArrayNotHasKey('#placeholder', $widget, $name);
+      $this->assertArrayNotHasKey('data-placeholder', $widget['#attributes'] ?? [], $name);
+    }
+    $html = (string) \Drupal::service('renderer')->renderInIsolation($view->exposed_widgets);
+    foreach ($names as $name) {
+      $this->assertSame(1, preg_match('#<select[^>]*name="' . $name . '"[^>]*>.*?</select>#s', $html, $m), $name);
+      $this->assertStringNotContainsString('<option value="">', $m[0], "$name has no blank option");
+      $this->assertMatchesRegularExpression('#<option value="All"[^>]*>- Any -</option>#', $m[0], "$name keeps All, labeled - Any -");
+    }
   }
 
   /**
@@ -919,6 +1019,94 @@ class ManageReposFiltersTest extends KernelTestBase {
     $this->assertContains('user_list', $stored['tags']);
     $this->assertContains('node_list', $stored['tags']);
     $this->assertContains('user', $stored['contexts']);
+  }
+
+  /**
+   * Runs page_admin as the user, at an address with the given query.
+   *
+   * @param \Drupal\user\UserInterface $user
+   *   The viewer.
+   * @param array<string, mixed> $query
+   *   The address's query parameters.
+   */
+  private function visitPageAdmin(UserInterface $user, array $query = []): ViewExecutable {
+    $this->container->get('current_user')->setAccount($user);
+    $request = Request::create('/appverse/manage-repos', 'GET', $query);
+    $request->setSession(new Session(new MockArraySessionStorage()));
+    $view = $this->getPageAdminView();
+    $view->setRequest($request);
+    $view->execute();
+    return $view;
+  }
+
+  /**
+   * A first visit lists the viewer's own repos when any need attention.
+   */
+  public function testFirstVisitDefaultsToAssignedToMe(): void {
+    $mine = $this->createUser();
+    $other = $this->createUser();
+    $none = $this->createUser();
+    $settled = $this->createUser();
+    $repoMine = (int) $this->makeRepo('Mine', 'ready_for_review', ['field_repo_assigned_reviewer' => $mine->id()])->id();
+    $repoOther = (int) $this->makeRepo('Other', 'ready_for_review', ['field_repo_assigned_reviewer' => $other->id()])->id();
+    $repoFree = (int) $this->makeRepo('Free')->id();
+    // Assigned, but nothing to do on it.
+    $this->makeRepo('Settled', 'published', ['field_repo_assigned_reviewer' => $settled->id()]);
+    $everyone = [$repoMine, $repoOther, $repoFree];
+
+    // Each viewer in turn gets their own list.
+    $this->assertSame([$repoMine], $this->resultNids($this->visitPageAdmin($mine)));
+    $this->assertSame([$repoOther], $this->resultNids($this->visitPageAdmin($other)));
+    $this->assertEqualsCanonicalizing($everyone, $this->resultNids($this->visitPageAdmin($none)));
+    $this->assertEqualsCanonicalizing($everyone, $this->resultNids($this->visitPageAdmin($settled)));
+    // The pager's own parameter is not a filter.
+    $this->assertSame([$repoMine], $this->resultNids($this->visitPageAdmin($mine, ['items_per_page' => '10'])));
+  }
+
+  /**
+   * Filters in the address, and a submitted form, are left as they are.
+   */
+  public function testChosenFiltersBeatTheAssignedDefault(): void {
+    $mine = $this->createUser();
+    $repoMine = (int) $this->makeRepo('Mine', 'ready_for_review', ['field_repo_assigned_reviewer' => $mine->id()])->id();
+    $repoFree = (int) $this->makeRepo('Free')->id();
+    $both = [$repoMine, $repoFree];
+
+    foreach ([
+      'Show all' => ['assigned' => 'All'],
+      'a submitted form' => ['ms' => '1', 'title' => '', 'assigned' => 'All', 'moderation_state' => ['needs_attention' => 'needs_attention']],
+      'an emailed link' => ['moderation_state' => 'All'],
+      'a page of the full list' => ['page' => '0'],
+    ] as $case => $query) {
+      $this->assertEqualsCanonicalizing($both, $this->resultNids($this->visitPageAdmin($mine, $query)), $case);
+    }
+    $this->assertSame([$repoFree], $this->resultNids($this->visitPageAdmin($mine, ['title' => 'Free'])));
+    $this->assertSame([$repoFree], $this->resultNids($this->visitPageAdmin($mine, ['assigned' => 'none'])));
+  }
+
+  /**
+   * The page says when the default applied, and links to everyone's repos.
+   */
+  public function testAssignedDefaultIsAnnounced(): void {
+    $mine = $this->createUser();
+    $this->makeRepo('Mine', 'ready_for_review', ['field_repo_assigned_reviewer' => $mine->id()]);
+
+    $notice = static function (ViewExecutable $view): string {
+      $variables = ['view' => $view];
+      ood_software_preprocess_views_view($variables);
+      return (string) \Drupal::service('renderer')->renderInIsolation($variables['attachment_before']);
+    };
+    $view = $this->visitPageAdmin($mine);
+    $html = $notice($view);
+    $this->assertStringContainsString('assigned to you', $html);
+    $this->assertStringContainsString('/appverse/manage-repos?assigned=All', $html);
+    // The filter box shows what is applied, under its usual id.
+    $this->assertSame('me', $view->getExposedInput()['assigned']);
+    $this->assertSame('edit-assigned', $view->exposed_widgets['assigned']['#id']);
+
+    $variables = ['view' => $this->visitPageAdmin($mine, ['assigned' => 'me'])];
+    ood_software_preprocess_views_view($variables);
+    $this->assertArrayNotHasKey('attachment_before', $variables, 'Choosing the filter needs no explanation.');
   }
 
 }

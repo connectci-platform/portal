@@ -201,14 +201,60 @@ Cypress.Commands.add("verifyCallToActionBlock", (url, text, href) => {
 });
 
 /**
+ * Core Navigation moves entity local tasks (View/Edit/Delete tabs) out of the
+ * theme's local tasks block and into its fixed top bar, but only for users
+ * with the "access navigation" permission (administrator, ccmnet_pm). The
+ * featured action (Edit) is a primary button; the rest live in a "More
+ * actions" dropdown.
+ *
+ * Gets the featured "Edit" button in the top bar without clicking it, for
+ * specs that assert attributes before clicking. When the page has no
+ * Navigation top bar (users without the permission), falls back to the
+ * theme's local task "Edit" tab (nect/campus champions: ul.primary-tabs;
+ * asp-theme: ul.tabs.primary).
+ */
+Cypress.Commands.add("getTopBarEdit", () => {
+  return cy.get("body").then(($body) => {
+    if ($body.find(".top-bar .top-bar__actions").length) {
+      return cy.contains(
+        ".top-bar .top-bar__actions a.toolbar-button--primary",
+        "Edit",
+      );
+    }
+    return cy.contains(
+      "ul.primary-tabs > li > a, ul.tabs.primary > li > a",
+      /^\s*Edit\s*(\(active tab\))?\s*$/,
+    );
+  });
+});
+
+/**
+ * Clicks the "Edit" button in the Navigation top bar, or the theme's Edit
+ * local task tab when there is no top bar (see getTopBarEdit). Optional
+ * `options` go to .click().
+ */
+Cypress.Commands.add("clickTopBarEdit", (options) => {
+  return cy.getTopBarEdit().click(options);
+});
+
+/**
+ * Opens the Navigation top bar "More actions" dropdown and clicks the action
+ * with the given label (e.g. "Delete", "Copy"). The dropdown menu is hidden
+ * until the button is clicked.
+ */
+Cypress.Commands.add("clickTopBarAction", (label) => {
+  cy.get('.top-bar .top-bar__actions [data-drupal-dropdown]').click();
+  return cy.contains('.top-bar .toolbar-dropdown__link', label).click();
+});
+
+/**
  * Deletes last node created.
  */
 Cypress.Commands.add("deleteLastNode", () => {
   cy.visit("/admin/content");
   cy.get("tbody > :nth-child(1) > .views-field-title > a").click();
-  cy.get("#block-dingo-local-tasks > ul > :nth-child(3) > a").click({
-    force: true,
-  });
+  // Third local task was "Delete"; it now lives in the top bar dropdown.
+  cy.clickTopBarAction("Delete");
   cy.get('[value="Delete"]').click();
 });
 
@@ -574,7 +620,13 @@ Cypress.Commands.add("clearSearchAndWait", (selector) => {
     if (!$input.val()) {
       return;
     }
-    cy.wrap($input, { log: false }).clear();
+    // Don't use .clear(). After an AJAX refresh, BEF waits (IntersectionObserver)
+    // for the input to scroll into view, then focuses it and moves the caret
+    // to the end. When the input sits just off-screen (e.g. under the
+    // Navigation top bar), .clear()'s own scroll fires that observer between
+    // {selectall} and {del}, so nothing is deleted and the old value is
+    // resubmitted. Set the value directly and fire the keyup BEF listens for.
+    cy.wrap($input, { log: false }).invoke('val', '').trigger('keyup');
     cy.waitForExposedFilterRequest(alias, name, '');
   });
   cy.waitForAjaxIdle();
@@ -618,4 +670,31 @@ Cypress.Commands.add("waitForDrupalSettle", () => {
       cy.get('.ajax-progress', { timeout: 10000 }).should('not.exist');
     }
   });
+});
+
+/**
+ * Picks an option in a Choices.js-enhanced select by its visible label.
+ *
+ * Matches like Select2's search did: the first option, in list order, whose
+ * label contains the text, ignoring case. Leaves the dropdown closed.
+ *
+ * @param {string} selector
+ *   Selector for the original <select> (or anything inside the .choices
+ *   wrapper).
+ * @param {string} text
+ *   Text the option label contains.
+ */
+Cypress.Commands.add("choicesPick", (selector, text) => {
+  cy.get(selector).closest(".choices").as("choicesWrapper");
+  cy.get("@choicesWrapper").find(".choices__inner").click();
+  cy.get("@choicesWrapper")
+    .find(".choices__list--dropdown .choices__item--choice")
+    .contains(text, { matchCase: false })
+    .click({ force: true });
+  // A multi-select keeps its dropdown open after a pick (Select2 closed it),
+  // which would cover the fields below; Escape closes it as a user would.
+  cy.get("@choicesWrapper")
+    .find("input.choices__input--cloned")
+    .type("{esc}", { force: true });
+  cy.get("@choicesWrapper").should("not.have.class", "is-open");
 });

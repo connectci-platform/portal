@@ -68,12 +68,13 @@
         "connectci/operations_cider": "dev-main",
         "connectci/webform_submission_search_api": "main-dev",
         "cweagans/composer-patches": "^2.0",
-        "drupal/access_by_ref": "^4.0.0",
+        "drupal/access_by_ref": "^5.0.0",
         "drupal/advanced_cors": "^1.5",
         "drupal/advanced_email_validation": "^2.0",
+        "drupal/advban": "^1.9",
         "drupal/auditfiles": "^4.1@beta",
         "drupal/autoban": "^1.10",
-        "drupal/better_exposed_filters": "^7.0.5",
+        "drupal/better_exposed_filters": "^7.2",
         "drupal/block_exclude_pages": "^2.0",
         "drupal/captcha": "^2.0.0",
         "drupal/coffee": "^2.0",
@@ -87,17 +88,12 @@
         "drupal/crawler_rate_limit": "^3.0@beta",
         "drupal/csv_serialization": "^4.0",
         "drupal/ctools": "^4.1.0",
-        "drupal/ctools_views": "^4.1.0",
         "drupal/datalayer": "^2.0@RC",
         "drupal/devel_kint_extras": "^1.1",
         "drupal/domain": "^3.0",
-        "drupal/domain_access": "^3.0",
-        "drupal/domain_alias": "^3.0",
-        "drupal/domain_config": "^3.0",
         "drupal/domain_entity": "^2.0",
         "drupal/domain_menu_access": "dev-3557310-incompatibility-between-domain#2594665dbd1797ce1122082300ceb0c7219f611a",
         "drupal/domain_simple_sitemap": "^3.0@RC",
-        "drupal/domain_source": "^3.0",
         "drupal/domain_theme_switch": "^3.0",
         "drupal/easy_breadcrumb": "^2.0",
         "drupal/email_change_verification": "^1.0@beta",
@@ -113,11 +109,10 @@
         "drupal/filter_perms": "^2.0.2",
         "drupal/flag": "^5.0.3",
         "drupal/fontawesome": "^3.0.0",
-        "drupal/gtm": "^1.8",
+        "drupal/gtm": "^2.0.6",
         "drupal/honeypot": "^2.2.2",
-        "drupal/image_captcha": "^2.0",
         "drupal/imce": "^3.0",
-        "drupal/inline_entity_form": "^3.0@RC",
+        "drupal/inline_entity_form": "^3.1.0",
         "drupal/jquery_ui": "^1.7",
         "drupal/jquery_ui_datepicker": "^2.1",
         "drupal/jquery_ui_slider": "^2.1",
@@ -150,7 +145,6 @@
         "drupal/pathauto": "^1.8",
         "drupal/private_files_download_permission": "^3.1",
         "drupal/r4032login": "^2.2",
-        "drupal/readonlymode": "^1.1",
         "drupal/realname": "^2.0@beta",
         "drupal/recaptcha": "^3.2",
         "drupal/recaptcha_v3": "^2.0",
@@ -159,11 +153,10 @@
         "drupal/redis": "^1.8",
         "drupal/reroute_email": "^2.3-RC",
         "drupal/restui": "^1.20",
-        "drupal/role_delegation": "^1.1",
         "drupal/search_api": "^1.31",
         "drupal/search_exclude": "^3.0@beta",
         "drupal/select2": "^2.0.0",
-        "drupal/shortcode": "^2.0",
+        "drupal/shortcode": "^3.0.0",
         "drupal/simple_sitemap": "^4.2",
         "drupal/social_api": "^4.0",
         "drupal/social_auth": "^4.0",
@@ -179,11 +172,12 @@
         "drupal/twig_tweak": "^3.2",
         "drupal/typed_data": "^2.0",
         "drupal/ultimate_cron": "^2.0@beta",
+        "drupal/upgrade_status": "^5.1.0",
         "drupal/user_current_paths": "^2.0",
         "drupal/views_aggregator": "^2.0",
         "drupal/views_block_filter_block": "^2.0",
         "drupal/views_bulk_operations": "^4.0",
-        "drupal/views_contextual_filters_or": "^1.1",
+        "drupal/views_contextual_filters_or": "^1.9.0",
         "drupal/views_data_export": "^1.0@RC",
         "drupal/views_field_view": "^1.0@beta",
         "drupal/views_filters_populate": "^2.0",
@@ -201,7 +195,8 @@
         "pantheon-systems/drupal-integrations": "^11",
         "pantheon-systems/quicksilver-pushback": "^2",
         "politsin/jquery-ui-touch-punch": "^1.0",
-        "swagger-api/swagger-ui": "^3.52"
+        "swagger-api/swagger-ui": "^3.52",
+        "wikimedia/composer-merge-plugin": "^2.1"
     },
     "require-dev": {
         "connectci/amp_dev": "dev-main",
@@ -209,12 +204,10 @@
         "drupal/core-dev": "^11.4.0",
         "drupal/devel": "^5.4",
         "drupal/examples": "^4.0",
-        "drupal/upgrade_status": "^4.0",
-        "mglaman/drupal-check": "^1.4",
-        "palantirnet/drupal-rector": "^0.20",
+        "palantirnet/drupal-rector": "^1.2",
         "phpspec/prophecy-phpunit": "^2",
-        "phpstan/phpstan": "^1.9",
-        "phpstan/phpstan-deprecation-rules": "^1.0"
+        "phpstan/phpstan": "^2.4",
+        "phpstan/phpstan-deprecation-rules": "^2.0"
     },
     "conflict": {
         "drupal/drupal": "*"
@@ -234,7 +227,8 @@
             "php-http/discovery": true,
             "phpstan/extension-installer": true,
             "symfony/runtime": true,
-            "tbachert/spi": true
+            "tbachert/spi": true,
+            "wikimedia/composer-merge-plugin": true
         }
     },
     "extra": {
@@ -256,6 +250,7 @@
                 "[web-root]/themes/README.txt": false,
                 "[web-root]/INSTALL.txt": false,
                 "[web-root]/sites/development.services.yml": false,
+                "[web-root]/core/install.php": "robo/assets/install.php",
                 "[web-root]/robots.txt": {
                     "append": "robo/assets/robots-additions.txt"
                 }
@@ -263,6 +258,21 @@
         },
         "composer-patches": {
             "patches-file": "composer.patches.json"
+        },
+        "merge-plugin": {
+            "_include_order_note": "Order matters: Webform's libraries first, then composer.libraries.override.json, which re-pins choices/choices (Webform 6.3.2's 11.0.2 double-escapes option labels). See docs/watch-items.md.",
+            "include": [
+                "docroot/modules/contrib/webform/composer.libraries.json",
+                "composer.libraries.override.json"
+            ],
+            "recurse": true,
+            "replace": true,
+            "ignore-duplicates": false,
+            "merge-dev": true,
+            "merge-extra": false,
+            "merge-extra-deep": false,
+            "merge-replace": true,
+            "merge-scripts": false
         },
         "installer-paths": {
             "web/core": [

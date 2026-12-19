@@ -10,10 +10,11 @@
 
 declare(strict_types=1);
 
-use DrupalRector\Set\Drupal10SetList;
+use DrupalRector\Services\DrupalRectorSettings;
+use DrupalRector\Set\DrupalSetList;
 use Rector\Config\RectorConfig;
 use Rector\CodeQuality\Rector\Class_\InlineConstructorDefaultToPropertyRector;
-use Rector\TypeDeclaration\Rector\ClassMethod\AddVoidReturnTypeWhereNoReturnRector;
+use Rector\TypeDeclaration\Rector\ClassLike\AddVoidReturnTypeWhereNoReturnRector;
 use Rector\TypeDeclaration\Rector\Function_\AddFunctionVoidReturnTypeWhereNoReturnRector;
 
 return static function (RectorConfig $rectorConfig): void {
@@ -23,10 +24,24 @@ return static function (RectorConfig $rectorConfig): void {
         __DIR__ . '/web/themes/custom',
     ]);
 
-    // Drupal 10 API-deprecation rewrites (the reason drupal-rector exists).
+    // Drupal API-deprecation rewrites (the reason drupal-rector exists). The
+    // composer-based set applies every deprecation up to the installed
+    // drupal/core version and nothing newer.
     $rectorConfig->sets([
-        Drupal10SetList::DRUPAL_10,
+        DrupalSetList::COMPOSER_BASED,
     ]);
+
+    // Rewritten code only has to run on the installed core, so skip the
+    // DeprecationHelper backward-compatibility wrappers.
+    $rectorConfig->singleton(DrupalRectorSettings::class, fn () => (new DrupalRectorSettings())
+        ->disableBackwardCompatibility()
+    );
+
+    // Load phpstan-drupal for better type inference in the Drupal rectors.
+    $phpstanDrupalExtension = __DIR__ . '/vendor/mglaman/phpstan-drupal/extension.neon';
+    if (file_exists($phpstanDrupalExtension)) {
+        $rectorConfig->phpstanConfigs([$phpstanDrupalExtension]);
+    }
 
     // Low-risk quality/type rules that address the common PHPStan level-6
     // gaps (missing void return types) without changing behavior.

@@ -25,7 +25,7 @@ upload_dirs:
   - sites/default/files
   - ../backups
   - ../tests
-webimage_extra_packages: [gh]
+webimage_extra_packages: [gh, awscli]
 use_dns_when_possible: true
 composer_version: "2"
 web_environment: []

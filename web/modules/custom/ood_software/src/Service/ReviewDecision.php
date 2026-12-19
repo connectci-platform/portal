@@ -54,8 +54,9 @@ final class ReviewDecision {
    * Each app gets its own outcome, and the repo is published when any app is:
    * an accepted app is published with the repo and the review at once; an app
    * accepted with suggestions waits for the review page's Publish; an app sent
-   * back or declined leaves the catalog. With no app accepted, the repo waits
-   * for Publish when any app was accepted with suggestions, goes back to the
+   * back or declined is not published, and one that is live stays live on its
+   * current version (D8-2882). With no app accepted, the repo waits for
+   * Publish when any app was accepted with suggestions, goes back to the
    * contributor when any app can be fixed, and is declined only when every app
    * is. Every app makes its own move, also when it goes where the repo goes:
    * the repo's cascade only takes live apps, and only to draft, which left a
@@ -94,11 +95,12 @@ final class ReviewDecision {
    * submission stands, this names the state each should end in, so an update
    * can get there from wherever the first decision left it. Accepted apps are
    * live; an app accepted with suggestions waits, ready to publish, unless it
-   * is already live; an app sent back or declined leaves the catalog. The repo
-   * is live when any app is accepted, waits for Publish when only suggestions
-   * remain (or stays live, when it was live before this round), goes back to
-   * the contributor when any app can be fixed, and is declined only when
-   * every app is. The review is public only after an Accept.
+   * is already live; an app sent back or declined is not published (a live
+   * one stays live on its current version, D8-2882). The repo is live when
+   * any app is accepted, waits for Publish when only suggestions remain (or
+   * stays live, when it was live before this round), goes back to the
+   * contributor when any app can be fixed, and is declined only when every
+   * app is. The review is public only after an Accept.
    *
    * @param array<string, string> $appDecisions
    *   App key => its new decision.
@@ -158,22 +160,22 @@ final class ReviewDecision {
   /**
    * The review page's send button: it names the decision it will send.
    *
-   * @param array<string, string|null> $appDecisions
-   *   Verdict id => its decision, or NULL when not decided.
+   * @param array<string|null> $appDecisions
+   *   Each app's decision, or NULL when not decided.
    */
   public static function sendLabel(array $appDecisions): TranslatableMarkup {
     $decided = array_values(array_filter($appDecisions, static fn ($d) => in_array($d, ReviewProgress::DECISIONS, TRUE)));
     $distinct = array_values(array_unique($decided));
     if (count($distinct) === 1) {
       return match ($distinct[0]) {
-        'accept' => new TranslatableMarkup('Accept and publish'),
-        'accept_with_suggestions' => new TranslatableMarkup('Accept with suggestions'),
-        'request_changes' => new TranslatableMarkup('Request changes'),
-        default => new TranslatableMarkup('Decline'),
+        'accept' => new TranslatableMarkup('Accept and publish…'),
+        'accept_with_suggestions' => new TranslatableMarkup('Accept with suggestions…'),
+        'request_changes' => new TranslatableMarkup('Request changes…'),
+        default => new TranslatableMarkup('Decline…'),
       };
     }
     if ($distinct === []) {
-      return new TranslatableMarkup('Send decision');
+      return new TranslatableMarkup('Send decision…');
     }
     $counts = array_count_values($decided);
     $parts = [];
@@ -188,30 +190,7 @@ final class ReviewDecision {
         };
       }
     }
-    return new TranslatableMarkup('Send decisions (@summary)', ['@summary' => implode(', ', $parts)]);
-  }
-
-  /**
-   * Why the send button is not ready yet, or NULL when it is.
-   *
-   * @param array<string, string|null> $appDecisions
-   *   Verdict id => its decision, or NULL when not decided.
-   * @param string $response
-   *   The response to the contributor.
-   */
-  public static function sendBlocker(array $appDecisions, string $response): ?TranslatableMarkup {
-    if ($appDecisions === []) {
-      return new TranslatableMarkup('The review has no apps to decide.');
-    }
-    foreach ($appDecisions as $decision) {
-      if (!in_array($decision, ReviewProgress::DECISIONS, TRUE)) {
-        return new TranslatableMarkup('Choose a decision for every app first.');
-      }
-    }
-    if (ReviewProgress::strictestDecision(array_values($appDecisions)) !== 'accept' && trim($response) === '') {
-      return new TranslatableMarkup('Write the response to the contributor first.');
-    }
-    return NULL;
+    return new TranslatableMarkup('Send decisions (@summary)…', ['@summary' => implode(', ', $parts)]);
   }
 
   /**
@@ -265,10 +244,10 @@ final class ReviewDecision {
           ? new TranslatableMarkup('Catalog: the repo stays live.')
           : new TranslatableMarkup('Catalog: nothing goes live yet; the repo waits as Ready to publish.'),
         'request_changes' => $repoPublished
-          ? new TranslatableMarkup('Catalog: the repo and its apps come down.')
+          ? new TranslatableMarkup('Catalog: the repo stays live as it is; the update goes back to the contributor.')
           : new TranslatableMarkup('Catalog: nothing goes live; the repo moves to Needs changes.'),
         default => $repoPublished
-          ? new TranslatableMarkup('Catalog: the repo and its apps come down.')
+          ? new TranslatableMarkup('Catalog: the repo stays live as it is; the update is declined.')
           : new TranslatableMarkup('Catalog: the repo does not go live.'),
       };
       $out[] = match ($distinct[0]) {
@@ -297,7 +276,7 @@ final class ReviewDecision {
       }
       elseif ($any('request_changes')) {
         $out[] = $repoPublished
-          ? new TranslatableMarkup('Catalog: the repo and its apps come down.')
+          ? new TranslatableMarkup('Catalog: the repo stays live as it is; the update goes back to the contributor.')
           : new TranslatableMarkup('Catalog: nothing goes live; the repo moves to Needs changes.');
         $out[] = new TranslatableMarkup('Review: stays unpublished while the contributor works.');
       }

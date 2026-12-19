@@ -2,6 +2,7 @@
 
 namespace Mih\Robo\Plugin\Commands;
 
+use Mih\Robo\Traits\DdevEnvTrait;
 use Robo\Exception\TaskException;
 use Robo\Tasks;
 use Drupal\Component\Utility\Crypt;
@@ -11,15 +12,7 @@ use Drupal\Component\Utility\Crypt;
  */
 class GeneralCommands extends Tasks {
 
-  /**
-   * Whether this command is running inside the DDEV web container.
-   *
-   * @return bool
-   *   TRUE when inside the container.
-   */
-  private function inContainer(): bool {
-    return getenv('IS_DDEV_PROJECT') === 'true' || (bool) getenv('DDEV_PROJECT');
-  }
+  use DdevEnvTrait;
 
   /**
    * Command prefix: empty in the container, "ddev " on the host.
@@ -53,33 +46,6 @@ class GeneralCommands extends Tasks {
   }
 
   /**
-   * Parse a simple KEY=VALUE env file.
-   *
-   * @param string $path
-   *   The file path.
-   *
-   * @return array
-   *   Values keyed by variable name.
-   */
-  private function readEnvFile(string $path): array {
-    $values = [];
-    if (!is_readable($path)) {
-      return $values;
-    }
-    foreach (file($path, FILE_IGNORE_NEW_LINES) ?: [] as $line) {
-      if (!preg_match('/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/', $line, $m)) {
-        continue;
-      }
-      $value = trim($m[2]);
-      if (preg_match('/^(["\'])(.*)\1$/', $value, $q)) {
-        $value = $q[2];
-      }
-      $values[$m[1]] = $value;
-    }
-    return $values;
-  }
-
-  /**
    * Reload site with prod db.
    *
    * @command did
@@ -94,7 +60,7 @@ class GeneralCommands extends Tasks {
     $prefix = $this->prefix();
 
     if (!is_readable('backups/site.sql.gz')) {
-      throw new TaskException($this, "backups/site.sql.gz not found. Run robo gh:pulldb first.");
+      throw new TaskException($this, "backups/site.sql.gz not found. Run robo cf:pulldb first.");
     }
 
     if ($this->inContainer()) {
@@ -232,6 +198,18 @@ class GeneralCommands extends Tasks {
     }
     chmod($env_path, 0600);
 
+    // Remind the developer about the R2 credentials; never print values.
+    $env_now = $this->readEnvFile($env_path);
+    $missing = [];
+    foreach ($this->r2VarNames() as $name) {
+      if (!isset($env_now[$name]) || $env_now[$name] === '') {
+        $missing[] = $name;
+      }
+    }
+    if ($missing) {
+      $this->say("❗️ Missing in .ddev/.env: " . implode(', ', $missing) . ". Add your read-only R2 credentials there (ask the team lead), or the backup download below will fail.");
+    }
+
     $this->say("❗️ Environment vars setup, now starting DDEV. ❗️");
     if (!$this->_exec("ddev start")->wasSuccessful()) {
       // Often mutagen takes a while and this needs to be restarted.
@@ -248,12 +226,12 @@ class GeneralCommands extends Tasks {
     // Download database if needed.
     if (!is_readable('backups/site.sql.gz')) {
       $this->run("mkdir -p backups", "Could not create backups directory.");
-      $this->run("ddev exec vendor/bin/robo gh:pulldb", "Database download failed.");
+      $this->run("vendor/bin/robo cf:pulldb", "Database download failed.");
     }
 
     if (empty($opts['skip-files'])) {
       $this->say("Downloading files from backup...");
-      $this->run("ddev exec vendor/bin/robo gh:pullfiles", "Files download failed.");
+      $this->run("vendor/bin/robo cf:pullfiles", "Files download failed.");
     }
 
     // Import database and deploy, from the host.
@@ -269,22 +247,25 @@ class GeneralCommands extends Tasks {
    * @description Grab security updates and send to GitHub composer action.
    */
   public function su() {
-    $security_updates = shell_exec("composer audit --format=json --no-dev");
-    $security_updates = json_decode($security_updates, TRUE);
-    $security_updates = $security_updates['advisories'];
-    if (empty($security_updates)) {
+    // The exit code is no help: audit exits non-zero when it finds advisories.
+    $output = shell_exec("composer audit --format=json --no-dev");
+    $audit = json_decode((string) $output, TRUE);
+    if (!is_array($audit) || !isset($audit['advisories']) || !is_array($audit['advisories'])) {
+      throw new TaskException($this, "composer audit did not return valid results, so security updates could not be checked.");
+    }
+    if (empty($audit['advisories'])) {
       $this->say("No security updates found.");
       return;
     }
     $repo = "connectci-platform/portal";
-    foreach ($security_updates as $value) {
-      $name = $value[0]['packageName'];
-
+    $found = [];
+    $failed = [];
+    foreach ($audit['advisories'] as $name => $advisories) {
       // Skip if an update branch for this package already exists on the repo.
       // The composer_update runner names the branch after the package
       // (e.g. drupal/core), so a lingering branch means an update is in flight.
       $branch_exists = shell_exec(
-        "gh api repos/$repo/git/ref/heads/$name --silent >/dev/null 2>&1 && echo yes"
+        "gh api " . escapeshellarg("repos/$repo/git/ref/heads/$name") . " --silent >/dev/null 2>&1 && echo yes"
       );
       if (trim((string) $branch_exists) === 'yes') {
         $this->say("Branch already exists for $name, skipping.");
@@ -292,8 +273,61 @@ class GeneralCommands extends Tasks {
       }
 
       $this->say("Sending update to GitHub composer action for $name");
-      $this->_exec("gh workflow run updates.yml --ref main --repo github.com/$repo -f drupal_update=$name");
+      $sent = $this->_exec("gh workflow run updates.yml --ref main --repo github.com/$repo -f " . escapeshellarg("drupal_update=$name"))->wasSuccessful();
+      if (!$sent) {
+        $failed[] = $name;
+      }
+      $found[] = $this->securityUpdateMessage($name, $advisories, $sent);
     }
+
+    // Set before throwing, so Slack still hears about updates that failed.
+    $this->setGithubOutput('message', implode("\n", $found));
+
+    if ($failed) {
+      throw new TaskException($this, "Could not start the composer update for: " . implode(', ', $failed));
+    }
+  }
+
+  /**
+   * Describe one package's security advisories for Slack.
+   *
+   * @param string $name
+   *   The package name.
+   * @param array $advisories
+   *   The package's advisories from composer audit.
+   * @param bool $sent
+   *   Whether the composer update workflow was started.
+   *
+   * @return string
+   *   The message, in Slack's mrkdwn format.
+   */
+  private function securityUpdateMessage(string $name, array $advisories, bool $sent): string {
+    $lines = ["*$name*: " . ($sent ? 'update started' : 'update could NOT be started')];
+    foreach ($advisories as $advisory) {
+      // Slack requires these three characters to be escaped.
+      $title = htmlspecialchars($advisory['title'] ?? 'Security advisory', ENT_NOQUOTES);
+      $severity = $advisory['severity'] ?? 'unknown';
+      $link = empty($advisory['link']) ? '' : " <{$advisory['link']}|Details>";
+      $lines[] = "• $title (severity: $severity)$link";
+    }
+    return implode("\n", $lines);
+  }
+
+  /**
+   * Set a GitHub Actions step output. Does nothing outside of Actions.
+   *
+   * @param string $name
+   *   The output name.
+   * @param string $value
+   *   The value, which may span lines.
+   */
+  private function setGithubOutput(string $name, string $value): void {
+    $file = getenv('GITHUB_OUTPUT');
+    if (!$file) {
+      return;
+    }
+    $delimiter = 'EOF_' . bin2hex(random_bytes(8));
+    file_put_contents($file, "$name<<$delimiter\n$value\n$delimiter\n", FILE_APPEND);
   }
 
   /**
@@ -403,7 +437,7 @@ class GeneralCommands extends Tasks {
     $this->_exec("touch log.txt");
     if ($module == 'drupal/core') {
       $this->say("Updating Drupal core");
-      $this->_exec("composer update drupal/core-recommended drupal/core-composer-scaffold drupal/core-dev --ignore-platform-reqs -W >log.txt 2>&1");
+      $this->_exec("composer update drupal/core-recommended drupal/core-composer-scaffold drupal/core-project-message drupal/core-dev --ignore-platform-reqs -W >log.txt 2>&1");
       $this->composerUpdates('/Upgrading (drupal)\/core \((.* => .*)\)$/mU', TRUE);
     }
     elseif (!empty($module)) {

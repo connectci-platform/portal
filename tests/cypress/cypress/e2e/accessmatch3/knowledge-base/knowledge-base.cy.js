@@ -45,11 +45,13 @@ describe("Tests of the knowledge-base page", () => {
     cy.get('.block-top-tags-from-askci')
       .contains('Popular tags on Ask.CI');
 
+    // tags come from a stored copy that changes over time, so check structure only
     cy.get('.block-top-tags-from-askci')
       .find('a')
+      .should('have.length', 10)
       .each(($a) => cy.wrap($a)
         .should('have.attr', 'href')
-        .and('contain', 'https://ask.cyberinfrastructure.org/tag'));
+        .and('match', /^https:\/\/ask\.cyberinfrastructure\.org\/tag\//));
 
     // popular 3 ci-links so popular links list is full
     cy.loginAs('administrator@amptesting.com', 'b8QW]X9h7#5n');
@@ -66,13 +68,13 @@ describe("Tests of the knowledge-base page", () => {
     cy.get('.field--type-text-with-summary')
       .contains('Popular Resources');
 
-    // verify count of ask-ci links is 10
+    // verify count of ask-ci tag links is still 10
     cy.get('.block-top-tags-from-askci > .flex-wrap')
       .find('a')
       .should('have.length', 10)
       .each(($a) => cy.wrap($a)
         .should('have.attr', 'href')
-        .and('contain', '/tag'));
+        .and('match', /^https:\/\/ask\.cyberinfrastructure\.org\/tag\//));
 
     // verify count of ci-links is 3
     cy.get('.view-resources.view-id-resources')
@@ -99,7 +101,7 @@ function create_dummy_ci_link() {
   });
   // tag "ACCESS-account" is selected
   cy.get('.tags').contains('ACCESS-account').click();
-  cy.get('.form-item-domain').find('.select2-search__field').type('ACCESS{enter}', { delay: 0 });
+  cy.choicesPick('.form-item-domain select', 'ACCESS');
   cy.get('#edit-submit').click();
 }
 

@@ -7,6 +7,7 @@ namespace Drupal\Tests\ood_software\Kernel;
 use Drupal\Core\Config\FileStorage;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\node\Entity\Node;
+use Drupal\path_alias\Entity\PathAlias;
 use Drupal\node\NodeInterface;
 use Drupal\taxonomy\Entity\Term;
 use Drupal\taxonomy\Entity\Vocabulary;
@@ -192,10 +193,40 @@ class HubPreprocessTest extends KernelTestBase {
     $this->assertFalse($hub['is_monorepo']);
     $this->assertTrue($hub['is_inferred']);
     $this->assertSame('https://github.com/osc/bc_rstudio', $hub['github_url']);
-    $this->assertStringStartsWith('/appverse/#/repo/', $hub['catalog_url']);
+    // No alias yet, so the share route cannot resolve it: hash catalog URL.
+    $this->assertSame('/appverse#/repo/' . $repo->id(), $hub['catalog_url']);
     $this->assertSame('published', $hub['moderation_state']);
     $this->assertSame('success', $hub['status']['modifier']);
     $this->assertSame('Published', (string) $hub['status']['label']);
+  }
+
+  /**
+   * Drops the alias caches so aliases created mid-test are seen.
+   */
+  private function flushAliasCaches(): void {
+    // Kernel tests have no router rebuild, so seed the roots the prefix list
+    // uses to decide which paths may have aliases.
+    \Drupal::state()->set('router.path_roots', ['node']);
+    \Drupal::service('path_alias.prefix_list')->clear();
+    \Drupal::service('path_alias.manager')->cacheClear();
+  }
+
+  /**
+   * An aliased repo links to the shareable /appverse/repo/<slug> route.
+   */
+  public function testCatalogUrlUsesShareRouteWhenAliased(): void {
+    $repo = $this->makeRepo(['title' => 'Aliased Repo']);
+    PathAlias::create(['path' => '/node/' . $repo->id(), 'alias' => '/repo/aliased-repo'])->save();
+    $app = $this->makeApp($repo, ['title' => 'My App']);
+    PathAlias::create(['path' => '/node/' . $app->id(), 'alias' => '/my-app'])->save();
+    $this->flushAliasCaches();
+
+    $hub = _ood_software_build_hub_row($repo);
+    $this->assertSame('/appverse/repo/aliased-repo', $hub['catalog_url']);
+    $row = _ood_software_build_hub_app($app, FALSE, TRUE, 'aliased-repo', TRUE);
+    $this->assertSame('/appverse/repo/aliased-repo?app=my-app', $row['catalog_url']);
+    $row = _ood_software_build_hub_app($app, FALSE, TRUE, (string) $repo->id(), FALSE);
+    $this->assertSame('/appverse#/repo/' . $repo->id() . '?app=my-app', $row['catalog_url']);
   }
 
   /**
@@ -457,13 +488,10 @@ class HubPreprocessTest extends KernelTestBase {
     );
   }
 
-  public function testAppSentForReviewUnderPublishedRepoIsNotQueued(): void {
-    // A published repo is deliberately left alone: ready_for_review is
-    // unpublished, so moving it would pull a live app out of the catalog.
-    // The consequence is that an app submitted under an already-published repo
-    // does NOT reach the reviewer queue, which filters repos on their own
-    // state. Pinned here so the trade-off is visible and deliberate rather
-    // than rediscovered as a bug (see D8-2882).
+  public function testAppSentForReviewUnderPublishedRepoStaysLive(): void {
+    // D8-2882 replaced the old "not queued" pin: the repo gets a pending
+    // ready_for_review revision, and the default stays published and in the
+    // catalog. Queue visibility is covered in PendingReviewTest.
     $repo = $this->makeRepo(['moderation_state' => 'published']);
     $app = $this->makeApp($repo, ['moderation_state' => 'draft']);
 
@@ -474,10 +502,13 @@ class HubPreprocessTest extends KernelTestBase {
     $storage = $this->container->get('entity_type.manager')->getStorage('node');
     $fresh = $storage->loadUnchanged($repo->id());
     $this->assertSame('published', $fresh->get('moderation_state')->value);
+    $this->assertTrue($fresh->isPublished(), 'The repo must stay live in the catalog while its app is under review.');
     $this->assertTrue(
-      $fresh->isPublished(),
-      'The repo must stay live in the catalog while its app is under review.'
+      $this->container->get('content_moderation.moderation_information')->hasPendingRevision($fresh),
+      'The submission waits as a pending ready_for_review revision.'
     );
+    $latest = $storage->loadRevision($storage->getLatestRevisionId($repo->id()));
+    $this->assertSame('ready_for_review', $latest->get('moderation_state')->value);
   }
 
   public function testNonAdminGetsNoAdminActions(): void {

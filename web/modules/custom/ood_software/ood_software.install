@@ -6,6 +6,7 @@
  */
 
 use Drupal\Core\StringTranslation\TranslatableMarkup;
+use Drupal\field\Entity\FieldStorageConfig;
 use Drupal\layout_builder\SectionComponent;
 use Drupal\node\Entity\Node;
 use Drupal\taxonomy\Entity\Term;
@@ -639,4 +640,65 @@ function ood_software_update_10510(): TranslatableMarkup {
     $kept++;
   }
   return t('Kept @n finding change reason(s) as the finding note.', ['@n' => $kept]);
+}
+
+/**
+ * Let a review record a SHA-256 commit id.
+ *
+ * A git repository in the SHA-256 object format names its commits with 64 hex
+ * characters, not 40. field_arv_sha held 40, so importing the review of such
+ * a repo failed on the insert and the repo showed a failed automated check.
+ *
+ * A field's length cannot be changed through config import once it holds
+ * data, so the columns are widened here and the stored definitions are
+ * brought in line with them. Runs before the import (drush deploy), which
+ * then finds nothing to change. Existing values are kept.
+ */
+function ood_software_update_10511(): TranslatableMarkup {
+  $length = 64;
+  $storage = FieldStorageConfig::loadByName('node', 'field_arv_sha');
+  if (!$storage instanceof FieldStorageConfig) {
+    return t('field_arv_sha is not installed; nothing to widen.');
+  }
+  if ((int) $storage->getSetting('max_length') >= $length) {
+    return t('field_arv_sha already holds @n characters.', ['@n' => $length]);
+  }
+  $storage->setSetting('max_length', $length);
+  $spec = $storage->getSchema()['columns']['value'];
+
+  $table_mapping = \Drupal::entityTypeManager()->getStorage('node')->getTableMapping();
+  assert($table_mapping instanceof \Drupal\Core\Entity\Sql\DefaultTableMapping);
+  $column = $table_mapping->getFieldColumnName($storage, 'value');
+  $tables = [
+    $table_mapping->getDedicatedDataTableName($storage),
+    $table_mapping->getDedicatedRevisionTableName($storage),
+  ];
+
+  $schema = \Drupal::database()->schema();
+  $installed = \Drupal::keyValue('entity.storage_schema.sql');
+  $field_schema = $installed->get('node.field_schema_data.field_arv_sha', []);
+  foreach ($tables as $table) {
+    if (!$schema->tableExists($table)) {
+      continue;
+    }
+    $column_spec = ($field_schema[$table]['fields'][$column] ?? []) + $spec;
+    $column_spec['length'] = $length;
+    $schema->changeField($table, $column, $column, $column_spec);
+    if (isset($field_schema[$table]['fields'][$column])) {
+      $field_schema[$table]['fields'][$column]['length'] = $length;
+    }
+  }
+  $installed->set('node.field_schema_data.field_arv_sha', $field_schema);
+
+  // Saving the storage entity would ask the schema handler to alter a column
+  // that holds data, which it refuses. The config and the last installed
+  // definition are written directly instead.
+  \Drupal::configFactory()->getEditable('field.storage.node.field_arv_sha')
+    ->set('settings.max_length', $length)
+    ->save(TRUE);
+  \Drupal::service('entity.last_installed_schema.repository')->setLastInstalledFieldStorageDefinition($storage);
+  \Drupal::entityTypeManager()->getStorage('field_storage_config')->resetCache();
+  \Drupal::service('entity_field.manager')->clearCachedFieldDefinitions();
+
+  return t('field_arv_sha now holds @n characters.', ['@n' => $length]);
 }

@@ -157,7 +157,7 @@ describe("PA Science - Project Submissions (Manager View)", () => {
 
     // Drive the exposed filter by URL, not the widget: expose.identifier is
     // webform_submission_value_1, multiple: true, remember: false, and the
-    // widget is bef_select2 so cy.select() does not work on it (the exposed
+    // widget is a Choices.js multi-select so cy.select() does not work on it (the exposed
     // label is now "Status hidden", naming the inversion). Mind the
     // inversion — the operator is `not in`, so the values in the URL are the
     // ones EXCLUDED, not selected. Excluding Halted instead of Declined
@@ -185,7 +185,7 @@ describe("PA Science - Project Submissions (Manager View)", () => {
       .should('deep.equal', ['Declined']);
     cy.contains('PA Science Manager Test Project 2').should('not.exist');
 
-    // Deselect Declined (the widget is select2, so drive the underlying
+    // Deselect Declined (the widget is Choices.js, so drive the underlying
     // select) and apply.
     cy.get('select[name="webform_submission_value_1[]"]')
       .invoke('val', [])

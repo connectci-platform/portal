@@ -48,10 +48,18 @@ inputs:
   database:
     description: 'Custom database URL (optional)'
     required: false
-  database_branch:
-    description: 'Branch to download database artifact from'
+  r2_access_key_id:
+    description: 'Cloudflare R2 access key ID for the backups bucket'
     required: false
-    default: 'main'
+  r2_secret_access_key:
+    description: 'Cloudflare R2 secret access key for the backups bucket'
+    required: false
+  r2_endpoint:
+    description: 'Cloudflare R2 S3 endpoint URL for the backups bucket'
+    required: false
+  r2_bucket:
+    description: 'Cloudflare R2 bucket name for the backups bucket'
+    required: false
   github_token:
     description: 'GitHub token for authentication'
     required: true
@@ -62,15 +70,6 @@ inputs:
 runs:
   using: 'composite'
   steps:
-    - name: Download database backup
-      if: inputs.database == ''
-      uses: dawidd6/action-download-artifact@v20
-      with:
-        name: amp-daily-backup
-        path: backups/
-        workflow: backupdb.yml
-        branch: ${{ inputs.database_branch }}
-
     - name: Setup DDEV Base
       uses: ./.github/actions/ddev-base
       with:
@@ -78,6 +77,10 @@ runs:
         database: ${{ inputs.database }}
         github_token: ${{ inputs.github_token }}
         amp_uid: ${{ inputs.amp_uid }}
+        r2_access_key_id: ${{ inputs.r2_access_key_id }}
+        r2_secret_access_key: ${{ inputs.r2_secret_access_key }}
+        r2_endpoint: ${{ inputs.r2_endpoint }}
+        r2_bucket: ${{ inputs.r2_bucket }}
 
     - name: Ensure web/profiles directory exists
       shell: bash

@@ -554,6 +554,7 @@ display:
                   collapsible: false
                   collapsible_disable_automatic_open: false
                   is_secondary: false
+                  no_reset: false
                   hide_label: false
       access:
         type: perm
@@ -9929,6 +9930,7 @@ display:
                   collapsible: false
                   collapsible_disable_automatic_open: false
                   is_secondary: false
+                  no_reset: false
                   hide_label: false
       empty:
         area:
@@ -10677,6 +10679,7 @@ display:
                   collapsible: false
                   collapsible_disable_automatic_open: false
                   is_secondary: false
+                  no_reset: false
                   hide_label: false
       empty:
         area:
@@ -11533,6 +11536,7 @@ display:
                   collapsible: false
                   collapsible_disable_automatic_open: false
                   is_secondary: false
+                  no_reset: false
                   hide_label: false
       cache:
         type: search_api_tag

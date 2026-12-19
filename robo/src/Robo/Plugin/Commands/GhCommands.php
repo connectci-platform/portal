@@ -3,11 +3,7 @@
 namespace Mih\Robo\Plugin\Commands;
 
 use Mih\ComposerPins\PinChecker;
-use Robo\Exception\TaskException;
-use Robo\Result;
-use Robo\Robo;
 use Robo\Tasks;
-use Symfony\Component\Console\Event\ConsoleCommandEvent;
 
 /**
  * Defines commands in the "gh" namespace.
@@ -19,16 +15,19 @@ class GhCommands extends Tasks {
    *
    * @command gh:tag
    * @description take current tag number and iterate.
+   *
+   * @param string[] $args
+   *   The current tag, as the first argument.
    */
-  public function iterateTag(array $args) {
+  public function iterateTag(array $args): ?string {
     if ($args) {
       $current_tag = $args[0];
       $tag = explode('.', $current_tag);
-      $tag[2] = $tag[2]+1;
+      $tag[2] = (int) $tag[2] + 1;
       $new_tag = implode('.', $tag);
       return $new_tag;
     }
-
+    return NULL;
   }
 
   /**
@@ -37,173 +36,11 @@ class GhCommands extends Tasks {
    * @command gh:keepalive
    * @description Continuous loop that says bing.
    */
-  public function keepAlive() {
-    while (1) {
+  public function keepAlive(): void {
+    for (;;) {
       $this->say("🔁 Bing");
       $this->_exec("sleep 120");
     }
-  }
-
-  /**
-   * Pull latest Database from artifacts.
-   *
-   * @command gh:pulldb
-   * @description Pulls latest database artifact from Github.
-   */
-  public function pulldb() {
-    $this->say("Downloading latest database backup from GitHub artifacts...");
-
-    // Create a temporary directory for download to avoid path traversal issues
-    // (GitHub CLI v2.63.1+ has stricter path validation that can cause false positives)
-    $downloadDir = 'artifact-download-tmp';
-    if (!file_exists($downloadDir)) {
-      mkdir($downloadDir, 0755, true);
-    }
-
-    // Download the artifact to explicit directory to work around gh CLI path traversal check
-    $result = $this->_exec("gh run download -R github.com/connectci-platform/portal -n amp-daily-backup -D $downloadDir");
-
-    // Ensure backups directory exists
-    if (!file_exists('backups')) {
-      $this->_exec("mkdir -p backups");
-    }
-
-    // Check what files were downloaded
-    $this->say("Checking downloaded files...");
-    $this->_exec("ls -la $downloadDir");
-
-    $found_file = false;
-    $target_file = 'backups/site.sql.gz';
-
-    // Check for various possible file names in download directory
-    if (file_exists("$downloadDir/site.sql.gz")) {
-      $this->say("Found site.sql.gz");
-      $this->_exec("mv $downloadDir/site.sql.gz $target_file");
-      $found_file = true;
-    }
-    elseif (file_exists("$downloadDir/site.sql")) {
-      $this->say("Found site.sql, compressing...");
-      $this->_exec("gzip $downloadDir/site.sql");
-      $this->_exec("mv $downloadDir/site.sql.gz $target_file");
-      $found_file = true;
-    }
-
-    if (!$found_file) {
-      $this->say("❗️ No database file found. Available files:");
-      $this->_exec("find $downloadDir -name '*.sql*' -o -name 'site.*'");
-      // Clean up temp directory
-      $this->_exec("rm -fR $downloadDir");
-      throw new \Exception('Failed to find database backup file');
-    }
-
-    // Clean up temp directory
-    $this->_exec("rm -fR $downloadDir");
-
-    // Remove old backup if it exists
-    $prev_backup = 'backups/site.sql.gz.old';
-    if (file_exists($target_file)) {
-      $this->_exec("cp $target_file $prev_backup");
-    }
-
-    $this->say("✅ Database backup downloaded successfully to $target_file!");
-  }
-
-  /**
-   * Pull latest files backup from artifacts.
-   *
-   * @command gh:pullfiles
-   * @description Pulls latest files artifact from Github.
-   */
-  public function pullfiles() {
-    $prev_files = 'web/sites/default/files';
-
-    // Never overwrite a symlinked files directory; it may point elsewhere.
-    if (is_link($prev_files)) {
-      $this->say("$prev_files is a symlink; refusing to overwrite it. Remove the link first to pull fresh files.");
-      return;
-    }
-
-    $this->say("Downloading latest file backup from GitHub artifacts...");
-
-    // List available workflows/runs to debug
-    $this->_exec("gh run list -R github.com/connectci-platform/portal -L 5");
-
-    $date = date('ymd-H.i');
-
-    // Create a temporary directory for download to avoid path traversal issues
-    // (GitHub CLI v2.63.1+ has stricter path validation that can cause false positives)
-    $downloadDir = 'artifact-download-tmp';
-    if (!file_exists($downloadDir)) {
-      mkdir($downloadDir, 0755, true);
-    }
-
-    // Download the artifact to explicit directory to work around gh CLI path traversal check
-    $result = $this->_exec("gh run download -R github.com/connectci-platform/portal -n amp-file-backup -D $downloadDir");
-    if (!$result->wasSuccessful()) {
-      $this->_exec("rm -fR $downloadDir");
-      throw new \Exception('Failed to download files artifact');
-    }
-
-    // Check what files were downloaded
-    $this->say("Checking downloaded files...");
-    $this->_exec("ls -la $downloadDir");
-
-    // Check if files.tar.gz exists in the download directory
-    $tarFile = "$downloadDir/files.tar.gz";
-    if (!file_exists($tarFile)) {
-      $this->say("❗️ No files.tar.gz found. Available files:");
-      $this->_exec("find $downloadDir -name '*.tar.gz' -o -name 'files.*'");
-      // Clean up temp directory
-      $this->_exec("rm -fR $downloadDir");
-      throw new \Exception('Failed to find files backup file');
-    }
-
-    // Extract inside the temp directory, not the project root.
-    $extract = $this->_exec("tar -xzf $tarFile -C $downloadDir");
-    if (!$extract->wasSuccessful()) {
-      $this->_exec("rm -fR $downloadDir");
-      throw new \Exception('Failed to extract files backup');
-    }
-    if (!is_dir("$downloadDir/files")) {
-      $this->_exec("rm -fR $downloadDir");
-      throw new \Exception('Extracted files backup does not contain a files directory');
-    }
-
-    // Move the old files directory aside. Inside DDEV the files directory is
-    // a bind mount (upload_dirs) and cannot be moved, so fall back to
-    // replacing its contents in place.
-    $moved_aside = !file_exists($prev_files)
-      || $this->_exec("mv $prev_files /tmp/files-$date 2>/dev/null")->wasSuccessful();
-
-    if ($moved_aside) {
-      if (file_exists("/tmp/files-$date")) {
-        $this->say("Old files moved to /tmp/files-$date");
-      }
-      $move = $this->_exec("mv $downloadDir/files $prev_files");
-      if (!$move->wasSuccessful()) {
-        $this->_exec("rm -fR $downloadDir");
-        throw new \Exception("Failed to move extracted files into $prev_files");
-      }
-    }
-    else {
-      $this->say("$prev_files cannot be moved (mount point); replacing its contents in place.");
-      $clear = $this->_exec("find $prev_files -mindepth 1 -delete 2>/dev/null || sudo find $prev_files -mindepth 1 -delete");
-      if (!$clear->wasSuccessful()) {
-        $this->_exec("rm -fR $downloadDir");
-        throw new \Exception("Could not clear $prev_files");
-      }
-      // Trailing "/." copies dotfiles such as .htaccess too.
-      $copy = $this->_exec("cp -a $downloadDir/files/. $prev_files/");
-      if (!$copy->wasSuccessful()) {
-        $this->_exec("rm -fR $downloadDir");
-        throw new \Exception("Failed to copy extracted files into $prev_files");
-      }
-    }
-
-    // Clean up
-    $this->_exec("rm -fR $downloadDir");
-
-    $this->say("✅ File backup downloaded successfully!");
   }
 
   /**
@@ -212,7 +49,7 @@ class GhCommands extends Tasks {
    * @command gh:pr
    * @description Create a pull request.
    */
-  public function ghpr() {
+  public function ghpr(): void {
     $full_branch = shell_exec("git rev-parse --abbrev-ref HEAD");
     $full_branch = preg_replace('/\r\n|\r|\n/', '', $full_branch);
 
@@ -509,6 +346,9 @@ http://md-$issueNumber-accessmatch.pantheonsite.io
    * Replaces the content under the "Related PRs / Multidev" heading (up to the
    * next heading), or appends that section if the ticket doesn't have one.
    * The description is sent as ADF so links and formatting render.
+   *
+   * @param string[] $prUrls
+   *   The PR URLs to list.
    */
   private function updateJiraDescription(array $prUrls, string $issueNumber): void {
     $acli_path = trim(shell_exec("which acli 2>/dev/null") ?? '');
@@ -551,14 +391,14 @@ http://md-$issueNumber-accessmatch.pantheonsite.io
   /**
    * Put the PR/MultiDev links under the "Related PRs / Multidev" heading.
    *
-   * @param array $content
+   * @param array<int, mixed> $content
    *   Top-level ADF nodes of the description.
-   * @param array $prUrls
+   * @param string[] $prUrls
    *   PR URLs to list.
    * @param string $issueNumber
    *   Jira issue number (without the D8- prefix).
    *
-   * @return array
+   * @return array<int, mixed>
    *   The updated top-level ADF nodes.
    */
   private function mergeRelatedSection(array $content, array $prUrls, string $issueNumber): array {
@@ -655,7 +495,7 @@ http://md-$issueNumber-accessmatch.pantheonsite.io
   /**
    * Return the lowercased label if a node is a managed paragraph.
    *
-   * @param array $node
+   * @param array<string, mixed> $node
    *   An ADF node.
    *
    * @return string|null
@@ -677,6 +517,9 @@ http://md-$issueNumber-accessmatch.pantheonsite.io
 
   /**
    * Update all PRs to cross-reference each other in the related PRs section.
+   *
+   * @param string[] $prUrls
+   *   The PR URLs to cross-reference.
    */
   private function crossReferencePrs(array $prUrls, string $description, string $issueNumber): void {
     $pr_list = implode("\n", array_map(fn(string $url) => "- $url", $prUrls));
