@@ -157,6 +157,10 @@ if (isset($env)) {
     case 'live':
       $config['config_split.config_split.live']['status'] = TRUE;
 
+      // Only live fetches from Ask.CI (cron, every 8 hours). Every other
+      // environment uses the copy in its database (D8-3146).
+      $settings['access_askci_fetch'] = TRUE;
+
       // Live uses the stored transport config (see the null override above).
       foreach (['smtp', 'smtp_ccmnet', 'smtp_ood', 'sendmail'] as $mailer_transport_id) {
         unset($config["symfony_mailer.mailer_transport.$mailer_transport_id"]['plugin']);
