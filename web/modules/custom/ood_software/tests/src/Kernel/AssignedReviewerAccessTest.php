@@ -6,15 +6,22 @@ namespace Drupal\Tests\ood_software\Kernel;
 
 use Drupal\Core\Access\AccessResultInterface;
 use Drupal\Core\Cache\CacheableDependencyInterface;
+use Drupal\Core\Form\FormState;
+use Drupal\Core\Logger\RfcLogLevel;
 use Drupal\Core\Session\AccountInterface;
+use Drupal\flag\Entity\Flagging;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\node\Entity\Node;
 use Drupal\node\NodeInterface;
+use Drupal\ood_software\Controller\AppverseHubController;
 use Drupal\ood_software\Form\ReviewPageForm;
+use Drupal\ood_software\Form\TurnDownReviewForm;
 use Drupal\ood_software\Service\ReviewAssignment;
+use Drupal\taxonomy\Entity\Term;
 use Drupal\Tests\ood_software\Kernel\Traits\ProdConfigTrait;
 use Drupal\Tests\user\Traits\UserCreationTrait;
 use Drupal\user\Entity\Role;
+use Drupal\user\Entity\User;
 use Drupal\user\UserInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Session\Session;
@@ -327,6 +334,154 @@ class AssignedReviewerAccessTest extends KernelTestBase {
   }
 
   /**
+   * The assigned reviewer turns a review down, and the PMs hear (D8-3196).
+   *
+   * It unassigns them and nobody else: the page is the assignee's alone.
+   */
+  public function testAssignedReviewerTurnsTheReviewDown(): void {
+    $repo = $this->repo($this->alice);
+    $route = 'ood_software.repo_turn_down';
+    $this->assertTrue($this->routeAllows($route, $repo, $this->alice));
+    $this->assertCacheability($this->container->get('class_resolver')->getInstanceFromDefinition(AppverseHubController::class)->assigneeRepoAccess($this->alice, $repo), $repo);
+    foreach ([$this->bob, $this->owner, $this->pm, User::getAnonymousUser()] as $other) {
+      $this->assertFalse($this->routeAllows($route, $repo, $other), $other->getAccountName());
+    }
+    $this->assertFalse($this->routeAllows($route, $this->review($repo), $this->alice), 'repos only');
+
+    $form_state = $this->turnDown($this->alice, $repo);
+    $this->assertSame('base:appverse', $form_state->getRedirect()->toUriString());
+    $this->assertSame(['You turned down the review of example/repo. The Appverse project managers have been told.'], $this->statuses());
+    $repo = Node::load($repo->id());
+    $this->assertNull($this->assignment()->assignee($repo));
+    $this->assertSame('ready_for_review', $repo->get('moderation_state')->value, 'it stays in review');
+    $this->assertFalse($this->routeAllows($route, $repo, $this->alice));
+
+    $mails = $this->container->get('state')->get('system.test_mail_collector', []);
+    $this->assertSame([['pm@example.com', 'ood_software_review_turned_down']], array_map(fn (array $mail): array => [$mail['to'], $mail['id']], $mails));
+    $this->assertStringContainsString('alice', $mails[0]['body']);
+    $this->assertStringContainsString('Needs a reviewer', $mails[0]['subject']);
+  }
+
+  /**
+   * Leaving after the decision does not ask for a new reviewer (D8-3196).
+   */
+  public function testLeavingAFinishedReview(): void {
+    $repo = $this->repo($this->alice);
+    $review = $this->review($repo);
+    // A runtime flag ood_software_node_update() reads, not a field.
+    $repo->_ood_software_suppress_notifications = TRUE;
+    $repo->set('moderation_state', 'declined')->save();
+    $this->assertFalse($this->buildPage($this->alice, $review)['turn_down']['#access']);
+
+    $this->turnDown($this->alice, $repo);
+    $this->assertNull($this->assignment()->assignee(Node::load($repo->id())));
+    $mails = $this->container->get('state')->get('system.test_mail_collector', []);
+    $this->assertSame(['pm@example.com'], array_column($mails, 'to'));
+    $this->assertStringNotContainsString('Needs a reviewer', $mails[0]['subject']);
+    $this->assertStringContainsString('No review is waiting', (string) preg_replace('/\s+/', ' ', $mails[0]['body']));
+  }
+
+  /**
+   * With nobody to email, the person is told so, and it is logged.
+   */
+  public function testTurningDownWithNobodyToTell(): void {
+    $repo = $this->repo($this->pm);
+    $form_state = $this->turnDown($this->pm, $repo);
+    // A project manager goes back to the repos they manage.
+    $this->assertSame('base:appverse/manage-repos', $form_state->getRedirect()->toUriString());
+    $this->assertSame([], $this->container->get('state')->get('system.test_mail_collector', []));
+    $this->assertSame(['You turned down the review of example/repo. No Appverse project manager could be emailed, so please let one know.'], $this->statuses());
+    $logged = $this->container->get('database')->select('watchdog', 'w')->fields('w', ['message'])
+      ->condition('severity', RfcLogLevel::WARNING)->execute()->fetchCol();
+    $this->assertNotEmpty(array_filter($logged, fn (string $m): bool => str_contains($m, 'turned down')));
+  }
+
+  /**
+   * Confirms the turn-down page as a user.
+   */
+  protected function turnDown(UserInterface $user, NodeInterface $repo): FormState {
+    $this->setCurrentUser($user);
+    $this->container->get('messenger')->deleteAll();
+    $form_state = (new FormState())->addBuildInfo('args', [$repo]);
+    $form_state->setValues(['op' => 'Turn down', 'confirm' => 1]);
+    $this->container->get('form_builder')->submitForm(TurnDownReviewForm::class, $form_state);
+    $this->assertSame([], $form_state->getErrors());
+    $this->container->get('entity_type.manager')->getStorage('node')->resetCache();
+    // getRedirect() gives nothing for a form submitted in code.
+    return $form_state->setProgrammed(FALSE);
+  }
+
+  /**
+   * The status messages shown, as plain text.
+   *
+   * @return string[]
+   *   The messages.
+   */
+  protected function statuses(): array {
+    return array_map(fn ($message): string => strip_tags((string) $message), $this->container->get('messenger')->messagesByType('status'));
+  }
+
+  /**
+   * Whose skills match is shown to a PM and never to the reviewer (D8-3196).
+   */
+  public function testReviewPageNamesMatchesToPmsOnly(): void {
+    $this->installEntitySchema('taxonomy_term');
+    $this->installEntitySchema('flagging');
+    $this->installSchema('flag', ['flag_counts']);
+    $this->importProdConfig([
+      'node.type.appverse_software',
+      'taxonomy.vocabulary.tags',
+      'field.storage.node.field_appverse_software_implemen',
+      'field.field.node.appverse_app.field_appverse_software_implemen',
+      'field.storage.node.field_tags',
+      'field.field.node.appverse_software.field_tags',
+      'flag.flag.skill',
+    ]);
+    $tag = Term::create(['vid' => 'tags', 'name' => 'python']);
+    $tag->save();
+    Flagging::create(['flag_id' => 'skill', 'uid' => $this->pm->id(), 'entity_type' => 'taxonomy_term', 'entity_id' => $tag->id(), 'global' => 0])->save();
+    $software = Node::create(['type' => 'appverse_software', 'title' => 'Software', 'field_tags' => [$tag->id()]]);
+    $software->save();
+    $repo = $this->repo($this->alice);
+    Node::create([
+      'type' => 'appverse_app',
+      'title' => 'App',
+      'field_appverse_repo' => $repo->id(),
+      'field_appverse_software_implemen' => $software->id(),
+      'moderation_state' => 'draft',
+    ])->save();
+    $review = $this->review($repo);
+
+    $form = $this->buildPage($this->pm, $review);
+    $this->assertStringContainsString('Matching skills: pm (python)', (string) $this->container->get('renderer')->renderInIsolation($form));
+    foreach (['flagging_list', 'user_list', 'taxonomy_term_list'] as $cacheTag) {
+      $this->assertContains($cacheTag, $form['#cache']['tags']);
+    }
+    $form = $this->buildPage($this->alice, $review);
+    $this->assertNull($form['assignee']['#description']);
+    $this->assertStringNotContainsString('Matching skills', (string) $this->container->get('renderer')->renderInIsolation($form));
+  }
+
+  /**
+   * The review page offers it to an assigned reviewer who is not a PM.
+   *
+   * A PM has the Reviewer box, which shows whose skills match instead.
+   */
+  public function testReviewPageOffersTurningDown(): void {
+    $repo = $this->repo($this->alice);
+    $review = $this->review($repo);
+    $form = $this->buildPage($this->alice, $review);
+    $this->assertTrue($form['turn_down']['#access']);
+    $html = (string) $this->container->get('renderer')->renderInIsolation($form);
+    $this->assertSame(1, substr_count($html, '/appverse/repo/' . $repo->id() . '/turn-down'));
+    $this->assertStringContainsString('Turn down this review', $html);
+
+    $form = $this->buildPage($this->pm, $review);
+    $this->assertFalse($form['turn_down']['#access']);
+    $this->assertStringNotContainsString('/turn-down', (string) $this->container->get('renderer')->renderInIsolation($form));
+  }
+
+  /**
    * Reassigning moves the access, and the result carries its cacheability.
    *
    * D8-3095: after assign() to another user the old reviewer is denied and the
@@ -392,6 +547,11 @@ class AssignedReviewerAccessTest extends KernelTestBase {
     $blocked->block()->save();
     $this->assertFalse($this->assignment()->canBeAssigned((int) $blocked->id(), $repo));
     $this->assertFalse($this->assignment()->canBeAssigned(0, $repo));
+    // Someone who cannot open Manage Repos has nothing to open until the repo
+    // has a review, so they wait for it (D8-3196). A PM does not.
+    $this->assertFalse($this->assignment()->canBeAssigned((int) $this->alice->id(), $repo));
+    $this->assertTrue($this->assignment()->canBeAssigned((int) $this->pm->id(), $repo));
+    $this->review($repo);
     $this->assertTrue($this->assignment()->canBeAssigned((int) $this->alice->id(), $repo));
   }
 

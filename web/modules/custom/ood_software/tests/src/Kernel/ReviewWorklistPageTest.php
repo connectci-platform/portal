@@ -1989,6 +1989,53 @@ class ReviewWorklistPageTest extends KernelTestBase {
   }
 
   /**
+   * A save from an open page leaves a reviewer changed since it loaded.
+   *
+   * The assignee can turn the review down while a project manager has the
+   * page open, and the page still posts their name (D8-3196).
+   */
+  public function testSaveKeepsAReviewerChangedElsewhere(): void {
+    $high = $this->finding('OODT-01', 'high', 'fail', 'Runs input through a shell.', ['field_rvf_aspect' => 'security']);
+    $this->importProdConfig([
+      'field.storage.node.field_repo_assigned_reviewer',
+      'field.field.node.appverse_repo.field_repo_assigned_reviewer',
+    ]);
+    $fay = $this->createUser([], 'fay');
+    $gus = $this->createUser([], 'gus');
+    $review = $this->makeReview(['root' => [$high]]);
+    $review->set('moderation_state', 'in_review')->save();
+    $nid = $review->get('field_arv_repo')->target_id;
+    $button = 'save_finding__' . $high->id();
+    $assign = function (?UserInterface $user) use ($nid): void {
+      $this->container->get('entity_type.manager')->getStorage('node')->resetCache();
+      $this->container->get('ood_software.review_assignment')->assign(Node::load($nid), $user ? (int) $user->id() : NULL);
+      $this->container->get('entity_type.manager')->getStorage('node')->resetCache();
+    };
+    $assigned = function () use ($nid): ?string {
+      $this->container->get('entity_type.manager')->getStorage('node')->resetCache();
+      return Node::load($nid)->get('field_repo_assigned_reviewer')->entity?->getAccountName();
+    };
+    $label = fn (UserInterface $user): string => $user->getDisplayName() . ' (' . $user->id() . ')';
+
+    foreach ([NULL, $gus] as $now) {
+      $assign($fay);
+      $input = $this->keys($review) + ['assignee' => $label($fay)];
+      $assign($now);
+      $this->post($review, $input, $button, 'Save', TRUE);
+      $this->assertSame($now?->getAccountName(), $assigned());
+    }
+
+    // Someone picked on the page is still assigned, and a later save from the
+    // page that the first one rebuilt knows who that is.
+    $input = $this->keys($review) + ['assignee' => $label($fay)];
+    [$form] = $this->post($review, $input, $button, 'Save', TRUE);
+    $this->assertSame('fay', $assigned());
+    $assign(NULL);
+    $this->post($review, $this->nextInput($form, $input), $button, 'Save', TRUE);
+    $this->assertNull($assigned());
+  }
+
+  /**
    * A reviewer's finding left blank can still be deleted.
    */
   public function testDeleteSkipsTheDeletedFindingsErrors(): void {
@@ -2211,6 +2258,7 @@ class ReviewWorklistPageTest extends KernelTestBase {
       // The page renders the token from a placeholder; this is its value.
       'form_token' => $this->container->get('csrf_token')->get((string) $form['#token']),
       'arv_revision' => (string) $form['arv_revision']['#value'],
+      'assignee_was' => (string) ($form['assignee_was']['#value'] ?? ''),
     ];
   }
 
@@ -2228,6 +2276,7 @@ class ReviewWorklistPageTest extends KernelTestBase {
   protected function nextInput(array $form, array $input): array {
     $input['form_build_id'] = (string) $form['#build_id'];
     $input['arv_revision'] = (string) $form['arv_revision']['#value'];
+    $input['assignee_was'] = (string) ($form['assignee_was']['#value'] ?? '');
     $input['new_note'] = (string) ($form['new_note']['#value'] ?? '');
     return $input;
   }

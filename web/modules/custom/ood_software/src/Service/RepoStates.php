@@ -98,6 +98,16 @@ final class RepoStates {
   }
 
   /**
+   * Whether the repo's review has been decided, with no other one waiting.
+   */
+  public function isDecided(NodeInterface $repo): bool {
+    $states = $this->forRepo($repo);
+    // An accepted repo still owed its Publish has work waiting.
+    return in_array($states['review'], [AppverseStates::ACCEPTED, AppverseStates::DECLINED], TRUE)
+      && !$states['ready_to_publish'];
+  }
+
+  /**
    * Counts a monorepo's apps under each value.
    *
    * @param string $own

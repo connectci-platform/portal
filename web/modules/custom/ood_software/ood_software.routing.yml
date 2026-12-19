@@ -144,6 +144,19 @@ ood_software.repo_withdraw:
   requirements:
     _custom_access: '\Drupal\ood_software\Controller\AppverseHubController::ownerOrAdminAccess'
 
+ood_software.repo_turn_down:
+  path: '/appverse/repo/{node}/turn-down'
+  defaults:
+    _form: '\Drupal\ood_software\Form\TurnDownReviewForm'
+    _title: 'Turn down this review'
+  options:
+    parameters:
+      node:
+        type: entity:node
+  requirements:
+    _custom_access: '\Drupal\ood_software\Controller\AppverseHubController::assigneeRepoAccess'
+    node: \d+
+
 ood_software.repo_assign_me:
   path: '/appverse/repo/{node}/assign-me'
   defaults:
