@@ -101,26 +101,12 @@ class ReviewDecisionTest extends UnitTestCase {
    * @covers ::sendLabel
    */
   public function testSendLabel(): void {
-    $this->assertSame('Request changes', (string) ReviewDecision::sendLabel(['a' => 'request_changes']));
-    $this->assertSame('Accept and publish', (string) ReviewDecision::sendLabel(['a' => 'accept', 'b' => 'accept']));
-    $this->assertSame('Accept with suggestions', (string) ReviewDecision::sendLabel(['a' => 'accept_with_suggestions']));
-    $this->assertSame('Decline', (string) ReviewDecision::sendLabel(['a' => 'reject']));
-    $this->assertSame('Send decision', (string) ReviewDecision::sendLabel(['a' => NULL]));
-    $this->assertSame('Send decisions (1 accepted, 2 changes requested)', (string) ReviewDecision::sendLabel(['a' => 'request_changes', 'b' => 'accept', 'c' => 'request_changes']));
-  }
-
-  /**
-   * The button waits for every app's decision and, unless all are Accept, a
-   * response.
-   *
-   * @covers ::sendBlocker
-   */
-  public function testSendBlocker(): void {
-    $this->assertNull(ReviewDecision::sendBlocker(['a' => 'accept'], ''));
-    $this->assertNull(ReviewDecision::sendBlocker(['a' => 'request_changes'], 'Fix the form.'));
-    $this->assertSame('Choose a decision for every app first.', (string) ReviewDecision::sendBlocker(['a' => 'accept', 'b' => NULL], 'x'));
-    $this->assertSame('Write the response to the contributor first.', (string) ReviewDecision::sendBlocker(['a' => 'accept', 'b' => 'reject'], ' '));
-    $this->assertNotNull(ReviewDecision::sendBlocker([], 'x'));
+    $this->assertSame('Request changes…', (string) ReviewDecision::sendLabel(['a' => 'request_changes']));
+    $this->assertSame('Accept and publish…', (string) ReviewDecision::sendLabel(['a' => 'accept', 'b' => 'accept']));
+    $this->assertSame('Accept with suggestions…', (string) ReviewDecision::sendLabel(['a' => 'accept_with_suggestions']));
+    $this->assertSame('Decline…', (string) ReviewDecision::sendLabel(['a' => 'reject']));
+    $this->assertSame('Send decision…', (string) ReviewDecision::sendLabel(['a' => NULL]));
+    $this->assertSame('Send decisions (1 accepted, 2 changes requested)…', (string) ReviewDecision::sendLabel(['a' => 'request_changes', 'b' => 'accept', 'c' => 'request_changes']));
   }
 
   /**

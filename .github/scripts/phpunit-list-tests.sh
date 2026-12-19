@@ -11,6 +11,11 @@
 # anything under node_modules/ or vendor/ is ignored. A path that is a file is
 # kept as given. Paths under an --exclude directory are dropped.
 #
+# Files in the askci_live group are left out: they call the live Ask.CI API,
+# so they run only in the weekly askci-live workflow, never on PRs. Leaving
+# them out here (not with --exclude-group) keeps the gate's "every listed file
+# ran" check true. See D8-3146.
+#
 # A path that does not exist is an error, so a typo fails loud instead of
 # quietly shrinking coverage.
 set -euo pipefail
@@ -52,6 +57,9 @@ done | while IFS= read -r file; do
     esac
   done
   if grep -qE '^[[:space:]]*abstract[[:space:]]+class[[:space:]]' "$file"; then
+    continue
+  fi
+  if grep -qE "@group[[:space:]]+askci_live([[:space:]]|\$)|Group\(['\"]askci_live['\"]\)" "$file"; then
     continue
   fi
   echo "$file"

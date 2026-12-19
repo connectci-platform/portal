@@ -32,7 +32,12 @@ describe("test an Affinity Group page", () => {
     cy.contains('research-facilitation');
     cy.contains('Affinity Groups');
     cy.visit('/affinity-groups/cloud-computing');
-    cy.get('a').contains('How is storage performance for high I/O HPC jobs affected by running in the cloud?').should('have.attr', 'href', 'https://ask.cyberinfrastructure.org/t/how-is-storage-performance-for-high-i-o-hpc-jobs-affected-by-running-in-the-cloud/797');
+    cy.contains('Ask.CI Recent Topics');
+    // stored topics change over time, so check structure only: header row + 1 to 5 topic rows
+    cy.get('table#ask-ci').find('tr').its('length').should('be.within', 2, 6);
+    cy.get('table#ask-ci tbody a').should('have.length.at.least', 1).each(($a) => cy.wrap($a)
+      .should('have.attr', 'href')
+      .and('match', /^https:\/\/ask\.cyberinfrastructure\.org\/t\//));
     cy.get('a').contains('View on Ask.CI').should('have.attr', 'href', 'https://ask.cyberinfrastructure.org/c/cloud-computing/66');
     cy.contains('View Members').should('not.exist');
   });
@@ -40,7 +45,11 @@ describe("test an Affinity Group page", () => {
   it("Unauthenticated user tests another AG, with a CI dummy_ci_link and a Ci Topic and an Event", () => {
     cy.visit('/affinity-groups/access-support');
     cy.contains('Events');
-    cy.get('a').contains('Who can get an allocation to use HPC resources through ACCESS?').should('have.attr', 'href').and('include', '/t/who-can-get-an-allocation-to-use-hpc-resources-through-access/3019');
+    // Ask.CI topics come from a stored copy that changes over time, so check structure only.
+    cy.get('table#ask-ci tbody a').should('have.length.at.least', 1).each(($a) => cy.wrap($a)
+      .should('have.attr', 'href')
+      .and('match', /^https:\/\/ask\.cyberinfrastructure\.org\/t\//));
+    cy.get('a').contains('View on Ask.CI').should('have.attr', 'href', 'https://ask.cyberinfrastructure.org/c/access-forums/access-support/73');
   });
 
   it("Unauthenticated user tests an AG with an announcement", () => {
@@ -87,7 +96,12 @@ describe("test an Affinity Group page", () => {
   it("Unauthenticated user tests Ask.CI Recent Topics", () => {
     cy.visit('/affinity-groups/anvil');
     cy.contains('Ask.CI Recent Topics');
-    cy.get('a').contains('About the ACCESS-Anvil category').should('have.attr', 'href', 'https://ask.cyberinfrastructure.org/t/about-the-access-anvil-category/2473');
+    // stored topics change over time, so check structure only: header row + 1 to 5 topic rows
+    cy.get('table#ask-ci').find('tr').its('length').should('be.within', 2, 6);
+    cy.get('table#ask-ci tbody a').should('have.length.at.least', 1).each(($a) => cy.wrap($a)
+      .should('have.attr', 'href')
+      .and('match', /^https:\/\/ask\.cyberinfrastructure\.org\/t\//));
+    cy.get('a').contains('View on Ask.CI').should('have.attr', 'href', 'https://ask.cyberinfrastructure.org/c/access-forums/access-anvil/77');
   });
 
   it("Authenticated user can join & leave an AG", () => {
