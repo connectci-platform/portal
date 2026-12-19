@@ -49,6 +49,7 @@ use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Drupal\ood_software\Service\AppverseReviewService;
+use Drupal\ood_software\Service\SendChecklist;
 use Drupal\user\UserInterface;
 use Drupal\Component\Render\MarkupInterface;
 use Drupal\Core\Entity\FieldableEntityInterface;
@@ -437,7 +438,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     // superseded review (a newer one of the same repo exists; deciding on
     // stale findings is the wrong review), and not once a decision is sent.
     if (!$page['decision']['sent'] && $page['state'] !== 'published' && empty($page['superseded_by']) && !$page['withdrawn']) {
-      $form['actions']['send_decision'] = $this->sendButton($page, $form_state);
+      $form['actions']['send_decision'] = $this->sendButton($form, $page, $form_state);
     }
     return $form;
   }
@@ -822,31 +823,48 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
   }
 
   /**
-   * The send button: it names the decision and stays disabled, with the
-   * reason beside it, until the decision is complete (appverse-planning#52).
+   * Preview email and the send button, with what is left to do before sending.
    *
-   * The page's script relabels it as the reviewer chooses. Drupal knows which
-   * submit was pressed by its posted label, so on submit the label is the one
-   * posted. Disabled is a plain attribute, not #disabled, which would make
-   * Drupal ignore the press once the script had enabled the button.
+   * Both save the page first. The preview opens once every app is decided;
+   * the send button waits for everything on the list (D8-3193). The script
+   * keeps the two and the list current as the reviewer works.
    *
+   * The send button names the decision, and Drupal knows which submit was
+   * pressed by its posted label, so on submit the label is the one posted.
+   * Disabled is a plain attribute, not #disabled, which would make Drupal
+   * ignore the press once the script had enabled the button.
+   *
+   * @param array<string, mixed> $form
+   *   The form so far, with its decision controls.
    * @param array<string, mixed> $page
    *   The page data.
    * @param \Drupal\Core\Form\FormStateInterface $form_state
-   *   The form state, for the label posted with a press.
+   *   The form state.
    *
    * @return array<string, mixed>
-   *   A render array.
+   *   The elements.
    */
-  protected function sendButton(array $page, FormStateInterface $form_state): array {
-    $decisions = [];
-    $duplicates = [];
+  protected function sendButton(array $form, array $page, FormStateInterface $form_state): array {
+    $apps = [];
     foreach ($page['apps'] as $app) {
-      $decisions[(string) $app['pid']] = $app['conclusion'] ?? NULL;
-      $duplicates[(string) $app['pid']] = $app['duplicate']['outcome'] ?? NULL;
+      $pid = (string) $app['pid'];
+      $decision = $app['conclusion'] ?? NULL;
+      $outcome = $app['duplicate']['outcome'] ?? NULL;
+      $apps[$pid] = [
+        'name' => (string) $app['name'],
+        // One saved below its floor is not offered, so it is not decided.
+        'decision' => isset($form['conclusion'][$pid]['#options'][$decision ?? '']) ? $decision : NULL,
+        'outcome' => $outcome,
+        'note' => (string) ($app['duplicate']['note'] ?? ''),
+        'backed' => $app['catalog']['backed'] ?? TRUE,
+        // As validatePage(): a saved one stands while it is unchanged.
+        'kept' => $outcome === 'none',
+      ];
     }
-    $blocker = ReviewDecision::sendBlocker($decisions, (string) $page['response'])
-      ?? (DuplicateCheck::problems($decisions, $duplicates) !== [] ? $this->t('Record the duplicate check for each app you accept first.') : NULL);
+    /** @var list<string|null> $decisions */
+    $decisions = array_column($apps, 'decision');
+    $undecided = $apps === [] || array_diff($decisions, ReviewProgress::DECISIONS) !== [];
+    $missing = SendChecklist::missing($apps, (string) $page['response']);
     $single = [];
     foreach (ReviewProgress::DECISIONS as $d) {
       $single[$d] = (string) ReviewDecision::sendLabel(['x' => $d]);
@@ -857,7 +875,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       'data-labels' => json_encode([
         'none' => (string) ReviewDecision::sendLabel([]),
         'single' => $single,
-        'mixed' => (string) $this->t('Send decisions (@summary)'),
+        'mixed' => (string) $this->t('Send decisions (@summary)…'),
         'count' => [
           'accept' => (string) $this->t('@count accepted'),
           'accept_with_suggestions' => (string) $this->t('@count accepted with suggestions'),
@@ -865,17 +883,25 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
           'reject' => (string) $this->t('@count declined'),
         ],
       ]),
-      'data-reasons' => json_encode([
-        'undecided' => (string) $this->t('Choose a decision for every app first.'),
-        'response' => (string) $this->t('Write the response to the contributor first.'),
-        'duplicate' => (string) $this->t('Record the duplicate check for each app you accept first.'),
+      'data-checklist' => json_encode([
+        'apps' => array_map(static fn (array $app): array => array_intersect_key($app, ['name' => 1, 'backed' => 1, 'kept' => 1]), $apps) ?: new \stdClass(),
+        'texts' => SendChecklist::texts(),
       ]),
       'aria-describedby' => 'arv-send-reason',
     ];
-    if ($blocker !== NULL) {
+    if ($missing !== []) {
       $attributes['disabled'] = 'disabled';
     }
     return [
+      'preview' => [
+        '#type' => 'submit',
+        '#name' => 'preview_email',
+        '#value' => $this->t('Preview email'),
+        '#attributes' => [
+          'class' => ['btn', 'ghost', 'arv-preview'],
+          'title' => $this->t('Saves your work and shows the email. Nothing is sent.'),
+        ] + ($undecided ? ['disabled' => 'disabled'] : []),
+      ],
       'button' => [
         '#type' => 'submit',
         '#name' => 'send_decision',
@@ -885,10 +911,24 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
         '#attributes' => $attributes,
       ],
       'reason' => [
+        '#type' => 'container',
+        '#attributes' => ['id' => 'arv-send-reason', 'class' => ['arv-send-reason']] + ($missing === [] ? ['hidden' => 'hidden'] : []),
+        'title' => ['#markup' => '<p>' . $this->t('Before you can send:') . '</p>'],
+        'list' => [
+          '#theme' => 'item_list',
+          '#items' => array_map(static fn (array $item): array => $item['target'] === '' ? ['#markup' => $item['text']] : [
+            '#type' => 'link',
+            '#title' => $item['text'],
+            '#url' => Url::fromUserInput('#' . $item['target']),
+          ], $missing),
+        ],
+      ],
+      // Says how much is left as that changes: the button that the list
+      // describes is disabled, so it never takes focus to read it out.
+      'status' => [
         '#type' => 'html_tag',
-        '#tag' => 'span',
-        '#value' => $blocker ?? '',
-        '#attributes' => ['id' => 'arv-send-reason', 'class' => ['arv-send-reason']],
+        '#tag' => 'p',
+        '#attributes' => ['class' => ['arv-send-status', 'visually-hidden'], 'role' => 'status'],
       ],
     ];
   }
@@ -982,10 +1022,14 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     // review's own revision: a new one would copy every paragraph (D8-3136).
     $log = $form_state->get('arv_stamp') ?? 'Review page: saved by ' . $this->currentUser->getDisplayName();
     $this->reviewSaver->save($node, $log . ($changes !== [] ? '; ' . implode('; ', $changes) : ''));
-    // The send button saves, then goes on to the email preview.
-    if (($form_state->getTriggeringElement()['#name'] ?? '') === 'send_decision') {
-      $this->messenger()->addStatus($this->t('Your edits are saved. Nothing is sent until you confirm.'));
-      $form_state->setRedirect('ood_software.review_decision', ['node' => $node->id()]);
+    // Both save, then show the email. Only the send button's page can send it.
+    $pressed = $form_state->getTriggeringElement()['#name'] ?? '';
+    if ($pressed === 'send_decision' || $pressed === 'preview_email') {
+      $preview = $pressed === 'preview_email';
+      $this->messenger()->addStatus($preview
+        ? $this->t('Your edits are saved.')
+        : $this->t('Your edits are saved. Nothing is sent until you confirm.'));
+      $form_state->setRedirect('ood_software.review_decision', ['node' => $node->id()], $preview ? ['query' => ['preview' => 1]] : []);
       return;
     }
     // Back to what the reviewer was working on: what a handler put in
