@@ -327,7 +327,7 @@ class ReviewPageAjaxTest extends UnitTestCase {
     $this->assertArrayNotHasKey('#suffix', $out['prose']['42']);
     $this->assertStringContainsString('Summary is required.', $out['override']['41']['summary']['#suffix']);
     $this->assertArrayNotHasKey('#suffix', $out['override']['41']);
-    $this->assertSame(['showFieldErrors'], ReviewPageForm::trustedCallbacks());
+    $this->assertSame(['showFieldErrors', 'hideButtons'], ReviewPageForm::trustedCallbacks());
   }
 
 }

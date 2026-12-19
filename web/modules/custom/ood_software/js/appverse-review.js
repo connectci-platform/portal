@@ -166,6 +166,105 @@
     };
   }
 
+  /**
+   * Keeps the reviewer's editing claim alive while the page is open (D8-3094).
+   *
+   * The server gives the settings only to the reviewer who holds the claim.
+   * The page pings every minute while it is visible, and once when it comes
+   * back to the foreground, since a hidden tab's timers are throttled and
+   * the claim may have lapsed meanwhile. A ping that finds someone else
+   * holding the review stops the pings and warns, above the form so a save
+   * that replaces the form does not remove the warning. Closing the page
+   * gives the claim up, but not when the page goes away because the form was
+   * submitted: that page comes straight back, and the decision's confirm page
+   * is still the reviewer's work.
+   *
+   * @param {object} config
+   *   drupalSettings.oodReviewClaim: heartbeatUrl, releaseUrl, interval.
+   */
+  function keepClaim(config) {
+    let stopped = false;
+    let submitting = false;
+    let timer = null;
+
+    function stop() {
+      stopped = true;
+      if (timer !== null) {
+        window.clearInterval(timer);
+        timer = null;
+      }
+    }
+
+    function lost(name) {
+      stop();
+      const wrapper = document.getElementById(WRAPPER);
+      if (!wrapper || document.getElementById('arv-claim-lost')) {
+        return;
+      }
+      const alert = document.createElement('div');
+      alert.id = 'arv-claim-lost';
+      alert.className = 'arv-claim-lost';
+      alert.setAttribute('role', 'alert');
+      alert.setAttribute('aria-live', 'assertive');
+      // Drupal.t() escapes the @name placeholder, so this is safe as HTML.
+      alert.innerHTML = Drupal.t('@name took over editing. Your changes will not be saved; copy anything you need, then reload.', {
+        '@name': name || Drupal.t('Another reviewer'),
+      });
+      wrapper.parentNode.insertBefore(alert, wrapper);
+    }
+
+    function beat() {
+      if (stopped) {
+        return;
+      }
+      fetch(config.heartbeatUrl, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+      })
+        .then((response) => (response.ok ? response.json() : null))
+        .then((data) => {
+          if (data && data.held === false) {
+            lost(data.name);
+          }
+        })
+        .catch(() => {
+          // A missed ping is not a lost claim: the next one tries again.
+        });
+    }
+
+    timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        beat();
+      }
+    }, config.interval * 1000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        beat();
+      }
+    });
+    // A page restored from the back/forward cache missed its pings.
+    window.addEventListener('pageshow', (event) => {
+      if (event.persisted) {
+        beat();
+      }
+    });
+    // A real submit navigates away; an AJAX save raises no submit event.
+    document.addEventListener('submit', (event) => {
+      if (event.target && event.target.querySelector && event.target.querySelector(`#${WRAPPER}`)) {
+        submitting = true;
+      }
+      else if (event.target && event.target.closest && event.target.closest(`#${WRAPPER}`)) {
+        submitting = true;
+      }
+    }, true);
+    window.addEventListener('pagehide', () => {
+      if (!stopped && !submitting && navigator.sendBeacon) {
+        navigator.sendBeacon(config.releaseUrl);
+      }
+    });
+  }
+
   Drupal.behaviors.appverseReview = {
     attach(context) {
       hookAjax();
@@ -549,6 +648,17 @@
           }
         });
       });
+    },
+  };
+
+  Drupal.behaviors.appverseReviewClaim = {
+    attach(context, settings) {
+      const config = settings.oodReviewClaim;
+      if (!config || !config.heartbeatUrl || !config.releaseUrl) {
+        return;
+      }
+      // Once for the page: the heartbeat outlives the form's AJAX replacements.
+      once('arv-claim', 'body', context).forEach(() => keepClaim(config));
     },
   };
 })(Drupal, once);

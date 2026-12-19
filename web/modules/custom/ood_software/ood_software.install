@@ -12,6 +12,101 @@ use Drupal\node\Entity\Node;
 use Drupal\taxonomy\Entity\Term;
 
 /**
+ * Implements hook_schema().
+ */
+function ood_software_schema(): array {
+  return _ood_software_review_tables();
+}
+
+/**
+ * The tables that track who is editing a review and what each save changed.
+ *
+ * Kept in one place so hook_schema() and the update hook that adds them to
+ * existing sites declare exactly the same thing.
+ *
+ * @return array<string, array<string, mixed>>
+ *   Table definitions keyed by table name.
+ */
+function _ood_software_review_tables(): array {
+  $tables['ood_software_review_claim'] = [
+    'description' => 'Which reviewer is currently editing a review.',
+    'fields' => [
+      'nid' => [
+        'description' => 'The review node.',
+        'type' => 'int',
+        'unsigned' => TRUE,
+        'not null' => TRUE,
+      ],
+      'uid' => [
+        'description' => 'The reviewer who holds the review.',
+        'type' => 'int',
+        'unsigned' => TRUE,
+        'not null' => TRUE,
+      ],
+      'claimed' => [
+        'description' => 'Unix time the current holder took it.',
+        'type' => 'int',
+        'not null' => TRUE,
+      ],
+      'seen' => [
+        'description' => "Unix time of the holder's last activity.",
+        'type' => 'int',
+        'not null' => TRUE,
+      ],
+    ],
+    'primary key' => ['nid'],
+    'indexes' => [
+      'seen' => ['seen'],
+    ],
+  ];
+  $tables['ood_software_review_save_log'] = [
+    'description' => 'What each save of a review was for and which text it changed.',
+    'fields' => [
+      'id' => [
+        'type' => 'serial',
+        'unsigned' => TRUE,
+        'not null' => TRUE,
+      ],
+      'nid' => [
+        'description' => 'The review node.',
+        'type' => 'int',
+        'unsigned' => TRUE,
+        'not null' => TRUE,
+      ],
+      'uid' => [
+        'description' => 'The user who saved.',
+        'type' => 'int',
+        'unsigned' => TRUE,
+        'not null' => TRUE,
+      ],
+      'created' => [
+        'description' => 'Unix time of the save.',
+        'type' => 'int',
+        'not null' => TRUE,
+      ],
+      'message' => [
+        'description' => 'What the save was for.',
+        // No default: MySQL refuses one on a TEXT column. ReviewSaver always
+        // writes it.
+        'type' => 'text',
+        'not null' => TRUE,
+      ],
+      'changes' => [
+        'description' => 'JSON of the tracked text fields this save changed, as {field: {before, after}}.',
+        'type' => 'text',
+        'size' => 'big',
+        'not null' => FALSE,
+      ],
+    ],
+    'primary key' => ['id'],
+    'indexes' => [
+      'nid' => ['nid'],
+    ],
+  ];
+  return $tables;
+}
+
+/**
  * Create batch_connect taxonomy term if it doesn't exist.
  */
 function ood_software_update_10001(): TranslatableMarkup {
@@ -701,4 +796,24 @@ function ood_software_update_10511(): TranslatableMarkup {
   \Drupal::service('entity_field.manager')->clearCachedFieldDefinitions();
 
   return t('field_arv_sha now holds @n characters.', ['@n' => $length]);
+}
+
+/**
+ * Adds the review claim and review save log tables (D8-3094).
+ *
+ * Safe to run more than once: only a table that is missing is created.
+ */
+function ood_software_update_10512(): TranslatableMarkup {
+  $schema = \Drupal::database()->schema();
+  $created = [];
+  foreach (_ood_software_review_tables() as $name => $spec) {
+    if (!$schema->tableExists($name)) {
+      $schema->createTable($name, $spec);
+      $created[] = $name;
+    }
+  }
+  if ($created === []) {
+    return t('The review claim and save log tables already exist.');
+  }
+  return t('Created @tables.', ['@tables' => implode(', ', $created)]);
 }

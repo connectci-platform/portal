@@ -58,6 +58,7 @@ class ReviewDecisionSendTest extends KernelTestBase {
     $this->installEntitySchema('content_moderation_state');
     $this->installEntitySchema('path_alias');
     $this->installSchema('node', ['node_access']);
+    $this->installSchema('ood_software', ['ood_software_review_claim', 'ood_software_review_save_log']);
     $this->installConfig(['system', 'filter', 'user', 'node', 'content_moderation', 'workflows']);
     $this->importProdConfig([
       'node.type.appverse_repo',

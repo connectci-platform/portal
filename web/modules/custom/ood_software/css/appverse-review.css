@@ -1637,6 +1637,25 @@
   color: var(--gray-700);
   margin-top: 2px;
 }
+/* Another reviewer holds the review (D8-3094): the superseded banner's look,
+   in the amber of "read-only for now", with the take-over link as a button. */
+.arv-page .arv-claim .arv-claim-takeover {
+  display: inline-block;
+  margin-left: .75rem;
+  padding: 2px 10px;
+  border: 1px solid var(--blue);
+  border-radius: 2px;
+  font-weight: 600;
+}
+/* Put above the form by the page's script when a heartbeat finds the claim
+   gone. It sits outside the form wrapper so a save's replacement keeps it. */
+.arv-claim-lost {
+  font-size: .86rem;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  background: #fdecea;
+  border-left: 3px solid var(--status-red, #b3261e);
+}
 .arv-page .review-history a {
   margin-left: 4px;
 }
