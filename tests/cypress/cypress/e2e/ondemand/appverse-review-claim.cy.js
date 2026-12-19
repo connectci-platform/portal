@@ -123,7 +123,14 @@ describe('Appverse review: one editor at a time', () => {
   it('gives the second reviewer a read-only page that names the holder', () => {
     fresh('Claim Readonly').then((nid) => {
       loginAs(USER_A);
-      cy.visit(`/appverse/review/${nid}`);
+      // The page gives up its claim with a beacon when it is left. Switching
+      // user leaves it, so the beacon is turned off here: A still holds the
+      // review, as a reviewer with the page open in another window would.
+      cy.visit(`/appverse/review/${nid}`, {
+        onBeforeLoad(win) {
+          win.navigator.sendBeacon = () => true;
+        },
+      });
       cy.get('input[value="Save draft"]').should('be.visible');
       cy.get('.arv-claim').should('not.exist');
       cy.get('textarea[name="response"]').should('not.be.disabled');
