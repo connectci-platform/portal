@@ -450,8 +450,6 @@ elements: |-
       preferred_start_date:
         '#type': date
         '#title': 'Preferred Start Date'
-        '#datepicker': true
-        '#date_date_format': m/d/Y
       start_as_soon_as_possible_:
         '#type': checkbox
         '#title': 'Start as soon as possible.'
@@ -472,8 +470,6 @@ elements: |-
       project_launch_presentation_date:
         '#type': date
         '#title': 'Launch Presentation Date'
-        '#datepicker': true
-        '#date_date_format': m/d/Y
       wrap_presentation:
         '#type': managed_file
         '#title': 'Wrap Presentation'
@@ -481,8 +477,6 @@ elements: |-
       wrap_presentation_date:
         '#type': date
         '#title': 'Wrap Presentation Date'
-        '#datepicker': true
-        '#date_date_format': m/d/Y
       project_milestones:
         '#type': webform_custom_composite
         '#title': 'Project Milestones'
