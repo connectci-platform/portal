@@ -1,0 +1,14 @@
+uuid: 5db3f78a-c31b-412a-a0a8-e08466d3c5fc
+langcode: en
+status: true
+dependencies:
+  config:
+    - domain.record.openondemand_cyberinfrastructure_org
+  module:
+    - domain_access
+id: domain_access_add_editor_action_openondemand_cyberinfrastructure_org
+label: 'Add editors to the Open OnDemand domain'
+type: user
+plugin: domain_access_add_editor_action
+configuration:
+  domain_id: openondemand_cyberinfrastructure_org
