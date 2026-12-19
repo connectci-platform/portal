@@ -127,24 +127,32 @@ class ReviewDecisionTest extends UnitTestCase {
    */
   public function testConsequences(): void {
     $say = fn (array $d, bool $live): string => implode(' ', array_map('strval', ReviewDecision::consequences($d, $live, 'Ada')));
-    // Every case answers the same two questions, so assert on what each
-    // decision does rather than on the sentence that says it.
     $accept = $say(['a' => 'accept'], FALSE);
-    $this->assertStringContainsString('go live now', $accept, 'Accept publishes.');
-    $this->assertStringContainsString('Review: published', $accept);
+    $this->assertStringContainsString('The repo and its apps go live in the catalog.', $accept, 'Accept publishes.');
+    $this->assertStringContainsString('The review is published too', $accept);
 
     $withSuggestions = $say(['a' => 'accept_with_suggestions'], FALSE);
-    $this->assertStringContainsString('nothing goes live yet', $withSuggestions, 'Accept with suggestions publishes nothing.');
-    $this->assertStringContainsString('not published yet', $withSuggestions);
-    $this->assertStringContainsString('use Publish on this review', $withSuggestions, 'and says what is left to do.');
+    $this->assertStringContainsString('Nothing goes live yet', $withSuggestions, 'Accept with suggestions publishes nothing.');
+    $this->assertStringContainsString('press Publish on the review', $withSuggestions, 'and says what is left to do.');
 
     $this->assertStringContainsString('stays live as it is', $say(['a' => 'request_changes'], TRUE), 'A live repo stays in the catalog.');
     $this->assertStringNotContainsString('stays live', $say(['a' => 'request_changes'], FALSE), 'One that was never live has nothing to keep.');
-    $this->assertStringContainsString('Ada can read the review and re-submit', $say(['a' => 'request_changes'], FALSE));
-    $this->assertStringContainsString('Review: never published', $say(['a' => 'reject'], FALSE));
+    // The whole text for the common case, as a reviewer reads it.
+    $this->assertSame([
+      'The repo does not go live. It goes back to the contributor for changes.',
+      'The public cannot see the review.',
+      'Ada can read the review, make the changes and re-submit the repo for another review.',
+    ], array_map('strval', ReviewDecision::consequences(['a' => 'request_changes'], FALSE, 'Ada')));
+    $this->assertStringContainsString('The review is not published', $say(['a' => 'reject'], FALSE));
 
     $mixed = $say(['a' => 'accept', 'b' => 'reject'], FALSE);
     $this->assertStringContainsString('goes live with the accepted apps', $mixed);
+    // Each outcome stands on its own, without a "Catalog:" or "Review:" label.
+    foreach (['accept', 'accept_with_suggestions', 'request_changes', 'reject'] as $decision) {
+      foreach ([TRUE, FALSE] as $live) {
+        $this->assertDoesNotMatchRegularExpression('/(Catalog|Review):/', $say(['a' => $decision], $live) . $say(['a' => $decision, 'b' => 'reject'], $live));
+      }
+    }
     $this->assertStringContainsString('The declined apps stay out of the catalog.', $mixed);
   }
 

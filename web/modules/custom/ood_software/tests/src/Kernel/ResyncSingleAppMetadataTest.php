@@ -299,6 +299,7 @@ YAML;
       $this->container->get('ood_software.review_assignment'),
       $this->container->get('ood_software.repo_notifier'),
       $this->container->get('ood_software.repo_progress'),
+      $this->container->get('ood_software.repo_states'),
     );
   }
 

@@ -4,20 +4,18 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\ood_software\Kernel;
 
-use Drupal\content_moderation\Plugin\views\filter\ModerationStateFilter;
 use Drupal\Core\Config\Entity\ConfigEntityStorageInterface;
 use Drupal\Core\Config\FileStorage;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\node\Entity\Node;
 use Drupal\node\NodeInterface;
 use Drupal\ood_software\Controller\AppverseHubController;
-use Drupal\ood_software\Plugin\views\filter\ModerationStateNeedsAttention;
+use Drupal\ood_software\Plugin\views\filter\ReviewState;
 use Drupal\ood_software\Service\AppverseReviewService;
 use Drupal\ood_software\Service\RepoNotificationService;
 use Drupal\taxonomy\Entity\Vocabulary;
 use Drupal\Tests\ood_software\Kernel\Traits\ProdConfigTrait;
 use Drupal\Tests\user\Traits\UserCreationTrait;
-use Drupal\views\Entity\View;
 use Drupal\views\ResultRow;
 use Drupal\views\Views;
 
@@ -247,7 +245,7 @@ class PendingReviewTest extends KernelTestBase {
     $this->assertTrue($this->hasPending($repo), 'The repo must carry a pending revision.');
     $this->assertSame('ready_for_review', $this->latest($repo)->get('moderation_state')->value);
 
-    $queued = $this->queue(['appverse_editorial-ready_for_review']);
+    $queued = $this->queue(['in_review']);
     $this->assertContains((int) $repo->id(), $queued, 'A pending review must reach the reviewer queue.');
     $this->assertNotContains((int) $plain->id(), $queued, 'A plain published repo is not in the queue.');
   }
@@ -258,80 +256,13 @@ class PendingReviewTest extends KernelTestBase {
     $pending = $this->makeRepo(['title' => 'Pending', 'moderation_state' => 'published']);
     $this->sendPending($pending);
 
-    $queued = $this->queue(['appverse_editorial-ready_for_review']);
+    $queued = $this->queue(['in_review']);
     $this->assertContains((int) $rfr->id(), $queued);
     $this->assertContains((int) $pending->id(), $queued);
     $this->assertNotContains((int) $draft->id(), $queued);
 
     // Filtering on another state must not drag the pending repo in.
-    $this->assertSame([(int) $draft->id()], $this->queue(['appverse_editorial-draft']));
-  }
-
-  /**
-   * Only my_appverse widens the filter; other views keep core's behavior.
-   *
-   * The plugin class is swapped site-wide (access_news, moderated_content and
-   * others use moderation_state_filter), so the widening must be scoped by the
-   * view or those views list pending revisions they never did (D8-2882).
-   */
-  public function testWideningIsScopedToMyAppverse(): void {
-    $this->admin();
-    $pending = $this->makeRepo(['title' => 'Pending', 'moderation_state' => 'published']);
-    $this->sendPending($pending);
-    $rfr = $this->makeRepo(['title' => 'Rfr', 'moderation_state' => 'ready_for_review']);
-
-    View::create([
-      'id' => 'other_moderated',
-      'label' => 'Other moderated',
-      'base_table' => 'node_field_data',
-      'base_field' => 'nid',
-      'display' => [
-        'default' => [
-          'id' => 'default',
-          'display_plugin' => 'default',
-          'position' => 0,
-          'display_options' => [
-            'access' => ['type' => 'none'],
-            'query' => ['type' => 'views_query', 'options' => []],
-            'pager' => ['type' => 'none', 'options' => []],
-            'style' => ['type' => 'default'],
-            'row' => ['type' => 'fields'],
-            'fields' => [
-              'nid' => ['id' => 'nid', 'table' => 'node_field_data', 'field' => 'nid', 'plugin_id' => 'field', 'entity_type' => 'node', 'entity_field' => 'nid'],
-            ],
-            'filters' => [
-              'moderation_state' => [
-                'id' => 'moderation_state',
-                'table' => 'node_field_data',
-                'field' => 'moderation_state',
-                'entity_type' => 'node',
-                'plugin_id' => 'moderation_state_filter',
-                'operator' => 'in',
-                'value' => ['appverse_editorial-ready_for_review' => 'appverse_editorial-ready_for_review'],
-                'group' => 1,
-              ],
-            ],
-          ],
-        ],
-      ],
-    ])->save();
-
-    $view = Views::getView('other_moderated');
-    $view->setDisplay('default');
-    $view->execute();
-    $other = array_map(static fn (ResultRow $row) => (int) $row->nid, $view->result);
-    $this->assertContains((int) $rfr->id(), $other, 'Control: the filter works in the other view.');
-    $this->assertNotContains((int) $pending->id(), $other, 'A view other than my_appverse must keep core behavior.');
-
-    $this->assertContains((int) $pending->id(), $this->queue(['appverse_editorial-ready_for_review']), 'my_appverse still sees the pending review.');
-
-    // The widened filter is its own plugin; core's id is not swapped.
-    $view = Views::getView('my_appverse');
-    $view->setDisplay('page_admin');
-    $handler = $view->display_handler->getHandler('filter', 'moderation_state');
-    $this->assertInstanceOf(ModerationStateNeedsAttention::class, $handler);
-    $definition = \Drupal::service('plugin.manager.views.filter')->getDefinition('moderation_state_filter');
-    $this->assertSame(ModerationStateFilter::class, ltrim($definition['class'], '\\'));
+    $this->assertSame([(int) $draft->id()], $this->queue(['not_submitted']));
   }
 
   /**
@@ -346,7 +277,7 @@ class PendingReviewTest extends KernelTestBase {
     $this->sendPending($pending);
     $this->assertTrue($this->fresh($pending)->isPublished());
 
-    $queued = $this->queue([ModerationStateNeedsAttention::NEEDS_ATTENTION]);
+    $queued = $this->queue([ReviewState::NEEDS_ATTENTION]);
     $this->assertContains((int) $pending->id(), $queued, 'A live repo with a pending review needs attention.');
     $this->assertNotContains((int) $plain->id(), $queued, 'A plain live repo does not.');
 
@@ -355,7 +286,7 @@ class PendingReviewTest extends KernelTestBase {
     $latest->set('moderation_state', 'published');
     $latest->setNewRevision(TRUE);
     $latest->save();
-    $this->assertNotContains((int) $pending->id(), $this->queue([ModerationStateNeedsAttention::NEEDS_ATTENTION]));
+    $this->assertNotContains((int) $pending->id(), $this->queue([ReviewState::NEEDS_ATTENTION]));
   }
 
   /**
@@ -367,7 +298,7 @@ class PendingReviewTest extends KernelTestBase {
     $this->sendPending($app);
     $this->assertTrue($this->fresh($app)->isPublished(), 'The live app stays published.');
 
-    $this->assertContains((int) $repo->id(), $this->queue([ModerationStateNeedsAttention::NEEDS_ATTENTION]));
+    $this->assertContains((int) $repo->id(), $this->queue([ReviewState::NEEDS_ATTENTION]));
   }
 
   /**
@@ -380,9 +311,9 @@ class PendingReviewTest extends KernelTestBase {
     $this->holdBack($sentBack, 'needs_adjustment');
 
     $queued = $this->queue([
-      ModerationStateNeedsAttention::NEEDS_ATTENTION,
-      'appverse_editorial-draft',
-      'appverse_editorial-needs_adjustment',
+      ReviewState::NEEDS_ATTENTION,
+      'not_submitted',
+      'changes_requested',
     ]);
     $this->assertContains((int) $draft->id(), $queued, 'A selected state still matches the default revision.');
     $this->assertContains((int) $sentBack->id(), $queued, 'A selected state also matches a pending revision.');
@@ -391,13 +322,13 @@ class PendingReviewTest extends KernelTestBase {
   public function testQueueDropsRepoOnceItsPendingReviewIsPublished(): void {
     $repo = $this->makeRepo(['moderation_state' => 'published']);
     $this->sendPending($repo);
-    $this->assertContains((int) $repo->id(), $this->queue(['appverse_editorial-ready_for_review']));
+    $this->assertContains((int) $repo->id(), $this->queue(['in_review']));
 
     $latest = $this->latest($repo);
     $latest->set('moderation_state', 'published');
     $latest->setNewRevision(TRUE);
     $latest->save();
-    $this->assertNotContains((int) $repo->id(), $this->queue(['appverse_editorial-ready_for_review']));
+    $this->assertNotContains((int) $repo->id(), $this->queue(['in_review']));
   }
 
   public function testPendingReviewBadgeOnRepo(): void {
@@ -408,14 +339,14 @@ class PendingReviewTest extends KernelTestBase {
 
     // Control: no pending revision.
     $hub = _ood_software_build_hub_row($this->fresh($repo));
-    $this->assertSame('Published', (string) $hub['status']['label']);
-    $this->assertFalse($hub['live_update'], 'A plain live repo shows no status badge.');
+    $this->assertSame('Live', $hub['catalog'][0]['label']);
+    $this->assertSame('Not reviewed', $hub['review_state'][0]['label']);
 
     $this->sendPending($repo);
     $hub = _ood_software_build_hub_row($this->fresh($repo));
-    $this->assertSame('Published, review pending', (string) $hub['status']['label']);
-    $this->assertSame('warning', $hub['status']['modifier']);
-    $this->assertTrue($hub['live_update'], 'The card shows the review-pending badge.');
+    $this->assertSame('Live', $hub['catalog'][0]['label']);
+    $this->assertSame('In review', $hub['review_state'][0]['label']);
+    $this->assertSame('warning', $hub['review_state'][0]['modifier']);
     $this->assertTrue($hub['published'], 'The repo is still live.');
     $this->assertNull($hub['actions']['send_for_review'], 'No Send for review/Re-submit while a review is pending.');
     $this->assertNull($hub['actions']['send_for_review_inline']);
@@ -462,9 +393,12 @@ class PendingReviewTest extends KernelTestBase {
     foreach ($hub['apps'] as $row) {
       $byTitle[$row['title']] = $row;
     }
-    $this->assertSame('Published, review pending', (string) $byTitle['a']['status']['label']);
-    $this->assertTrue($byTitle['a']['published']);
-    $this->assertSame('Published', (string) $byTitle['b']['status']['label']);
+    // The whole repo is reviewed, so its other app is in review with it.
+    foreach (['a', 'b'] as $title) {
+      $this->assertSame('Live', $byTitle[$title]['catalog']['label']);
+      $this->assertSame('In review', $byTitle[$title]['review_state']['label']);
+      $this->assertTrue($byTitle[$title]['published']);
+    }
   }
 
   /**
@@ -494,9 +428,9 @@ class PendingReviewTest extends KernelTestBase {
 
     $hub = _ood_software_build_hub_row($this->fresh($repo));
 
-    $this->assertSame($label, (string) $hub['status']['label']);
-    $this->assertSame($modifier, $hub['status']['modifier']);
-    $this->assertTrue($hub['live_update'], 'The card shows the held-back badge.');
+    $this->assertSame('Live', $hub['catalog'][0]['label']);
+    $this->assertSame($label, $hub['review_state'][0]['label']);
+    $this->assertSame($modifier, $hub['review_state'][0]['modifier']);
     $this->assertTrue($hub['published'], 'The repo is still live.');
     $this->assertSame('Please add a LICENSE.', $hub['moderation_comment'], 'The owner sees the reviewer\'s notes.');
     $this->assertNotNull($hub['actions']['send_for_review'], 'The owner can re-submit.');
@@ -514,8 +448,8 @@ class PendingReviewTest extends KernelTestBase {
    */
   public static function heldBackBadges(): array {
     return [
-      'sent back' => ['needs_adjustment', 'Published, changes requested', 'warning'],
-      'declined' => ['declined', 'Published, update declined', 'error'],
+      'sent back' => ['needs_adjustment', 'Changes requested', 'warning'],
+      'declined' => ['declined', 'Declined', 'error'],
     ];
   }
 
@@ -527,8 +461,8 @@ class PendingReviewTest extends KernelTestBase {
     $this->sendPending($repo);
     $this->holdBack($repo, 'needs_adjustment');
 
-    $this->assertContains((int) $repo->id(), $this->queue(['appverse_editorial-needs_adjustment']));
-    $this->assertNotContains((int) $repo->id(), $this->queue(['appverse_editorial-ready_for_review']));
+    $this->assertContains((int) $repo->id(), $this->queue(['changes_requested']));
+    $this->assertNotContains((int) $repo->id(), $this->queue(['in_review']));
   }
 
   /**
@@ -549,9 +483,12 @@ class PendingReviewTest extends KernelTestBase {
     foreach ($hub['apps'] as $row) {
       $byTitle[$row['title']] = $row;
     }
-    $this->assertSame('Published, changes requested', (string) $byTitle['a']['status']['label']);
-    $this->assertSame('Published, update declined', (string) $byTitle['b']['status']['label']);
-    $this->assertSame('Published', (string) $byTitle['c']['status']['label']);
+    $this->assertSame('Changes requested', $byTitle['a']['review_state']['label']);
+    // The repo is still in the queue, so its other apps are reviewed with it;
+    // the one sent back waits on the contributor.
+    $this->assertSame('In review', $byTitle['b']['review_state']['label']);
+    $this->assertSame('In review', $byTitle['c']['review_state']['label']);
+    $this->assertSame(['Live', 'Live', 'Live'], array_column(array_column($hub['apps'], 'catalog'), 'label'));
     $this->assertTrue($byTitle['a']['published']);
   }
 

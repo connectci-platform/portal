@@ -9,6 +9,8 @@ use Drupal\KernelTests\KernelTestBase;
 use Drupal\node\Entity\Node;
 use Drupal\node\NodeInterface;
 use Drupal\user\Entity\Role;
+use Drupal\ood_software\Service\AppverseStates;
+use Drupal\ood_software\Service\RepoStates;
 use Drupal\user\UserInterface;
 use Drupal\Tests\ood_software\Kernel\Traits\ProdConfigTrait;
 use Drupal\Tests\user\Traits\UserCreationTrait;
@@ -87,6 +89,8 @@ class ManageReposFiltersTest extends KernelTestBase {
       'field.field.node.appverse_review.field_arv_decision_sent_at',
       'field.storage.node.field_arv_withdrawn_at',
       'field.field.node.appverse_review.field_arv_withdrawn_at',
+      'field.storage.node.field_arv_recommendation',
+      'field.field.node.appverse_review.field_arv_recommendation',
     ]);
     $this->importViewConfigRaw('views.view.my_appverse');
 
@@ -585,34 +589,25 @@ class ManageReposFiltersTest extends KernelTestBase {
     $this->assertSame([(int) $repo->id(), (int) $ready->id()], $alone);
 
     // ORed with a state the app is not in, the app still stays out.
-    $withDraft = $this->runModerationWithoutBundleFilter(['needs_attention', 'appverse_editorial-draft']);
+    $withDraft = $this->runModerationWithoutBundleFilter(['needs_attention', 'not_submitted']);
     $this->assertNotContains((int) $app->id(), $withDraft);
     $this->assertSame([(int) $repo->id(), (int) $ready->id()], $withDraft);
 
-    // Core's own Ready for review condition matches the app too, since
-    // appverse_app is a bundle of the workflow (page_admin's bundle filter
-    // removes it there). Needs attention adds nothing beyond its repos: the
-    // union is exactly core's set plus the Needs attention repos.
-    $coreReady = $this->runModerationWithoutBundleFilter(['appverse_editorial-ready_for_review']);
-    $this->assertSame([(int) $app->id(), (int) $ready->id()], $coreReady);
-    $union = array_values(array_unique(array_merge($coreReady, $alone)));
-    sort($union);
-    $this->assertSame(
-      $union,
-      $this->runModerationWithoutBundleFilter(['needs_attention', 'appverse_editorial-ready_for_review']),
-    );
+    // Nor does a Review value. The draft repo itself was never sent.
+    $inReview = $this->runModerationWithoutBundleFilter(['in_review']);
+    $this->assertSame([(int) $ready->id()], $inReview);
 
     // With the bundle filter in place, as on the page, no app either way.
     $this->assertSame(
       [(int) $repo->id(), (int) $ready->id()],
-      $this->runModeration(['needs_attention', 'appverse_editorial-ready_for_review']),
+      $this->runModeration(['needs_attention', 'in_review']),
     );
   }
 
   /**
    * Needs attention plus a state returns both sets.
    */
-  public function testNeedsAttentionPlusDraftIsTheUnion(): void {
+  public function testNeedsAttentionPlusAValueIsTheUnion(): void {
     $ready = $this->makeRepo('Ready', 'ready_for_review');
     $draft = $this->makeRepo('Draft', 'draft');
     $live = $this->makeRepo('Live with a report', 'published');
@@ -621,10 +616,10 @@ class ManageReposFiltersTest extends KernelTestBase {
     $this->makeRepo('Archived', 'archived');
 
     $this->assertSame([(int) $ready->id(), (int) $live->id()], $this->runModeration(['needs_attention']));
-    $this->assertSame([(int) $draft->id()], $this->runModeration(['appverse_editorial-draft']));
+    $this->assertSame([(int) $draft->id()], $this->runModeration(['not_submitted']));
     $this->assertSame(
       [(int) $ready->id(), (int) $draft->id(), (int) $live->id()],
-      $this->runModeration(['needs_attention', 'appverse_editorial-draft']),
+      $this->runModeration(['needs_attention', 'not_submitted']),
     );
   }
 
@@ -640,29 +635,13 @@ class ManageReposFiltersTest extends KernelTestBase {
   }
 
   /**
-   * Explicit states, as in older email links, filter to exactly those.
+   * Picking a Review value lists exactly that value.
    */
-  public function testExplicitStatesDoNotAddNeedsAttention(): void {
-    $ready = $this->makeRepo('Ready', 'ready_for_review');
-    $live = $this->makeRepo('Live with a report', 'published');
-    $this->makeReview($live);
-    $this->assertSame([(int) $ready->id()], $this->runModeration(['appverse_editorial-ready_for_review']));
-  }
-
-  /**
-   * The legacy email link's two states filter to exactly those states.
-   */
-  public function testLegacyTwoStateLinkDoesNotAddNeedsAttention(): void {
-    $ready = $this->makeRepo('Ready', 'ready_for_review');
+  public function testAValueDoesNotAddNeedsAttention(): void {
+    $this->makeRepo('Ready', 'ready_for_review');
     $sent = $this->makeRepo('Sent back, decision sent', 'needs_adjustment');
     $this->makeReview($sent, ['field_arv_decision_sent_at' => 1700000200]);
-    $live = $this->makeRepo('Live with a report', 'published');
-    $this->makeReview($live);
-
-    $nids = $this->runModeration(['appverse_editorial-ready_for_review', 'appverse_editorial-needs_adjustment']);
-    $this->assertContains((int) $sent->id(), $nids, 'A sent-back repo is in by its state, decided or not.');
-    $this->assertNotContains((int) $live->id(), $nids, 'Needs attention is not silently added.');
-    $this->assertSame([(int) $ready->id(), (int) $sent->id()], $nids);
+    $this->assertSame([(int) $sent->id()], $this->runModeration(['changes_requested']));
   }
 
   /**
@@ -671,7 +650,7 @@ class ManageReposFiltersTest extends KernelTestBase {
    * ready_for_review is not a default-revision state, so the repo stays
    * published by default; both filters must still list it, and agree.
    */
-  public function testNeedsAttentionAgreesWithReadyForReviewOnPendingReview(): void {
+  public function testNeedsAttentionAgreesWithInReviewOnPendingReview(): void {
     $repo = $this->makeRepo('Live with a pending review', 'published');
     $repo->set('moderation_state', 'ready_for_review');
     $repo->save();
@@ -682,7 +661,7 @@ class ManageReposFiltersTest extends KernelTestBase {
     $this->assertInstanceOf(NodeInterface::class, $default);
     $this->assertSame('published', $default->get('moderation_state')->value);
 
-    $this->assertSame([(int) $repo->id()], $this->runModeration(['appverse_editorial-ready_for_review']));
+    $this->assertSame([(int) $repo->id()], $this->runModeration(['in_review']));
     $this->assertSame([(int) $repo->id()], $this->runModeration(['needs_attention']));
   }
 
@@ -731,7 +710,7 @@ class ManageReposFiltersTest extends KernelTestBase {
     $this->assertSame('bef', $exposedForm->getPluginId());
     $this->assertInstanceOf(BetterExposedFilters::class, $exposedForm);
     $bef = $exposedForm->options['bef']['filter'];
-    foreach (['moderation_state', 'ood_ai_report', 'ood_assigned_reviewer', 'field_repo_organization_target_id', 'ood_repo_software_used', 'field_repo_validation_st_value'] as $filter) {
+    foreach (['moderation_state', 'ood_catalog_state', 'ood_ai_report', 'ood_assigned_reviewer', 'field_repo_organization_target_id', 'ood_repo_software_used', 'field_repo_validation_st_value'] as $filter) {
       $this->assertSame('choices', $bef[$filter]['plugin_id'] ?? NULL, "$filter uses Choices");
     }
 
@@ -740,23 +719,177 @@ class ManageReposFiltersTest extends KernelTestBase {
     $this->assertSame('basic', $user->display_handler->getPlugin('exposed_form')->getPluginId(), 'page_user keeps its own exposed form.');
   }
 
-  public function testModerationOptionsStillTrimmed(): void {
+  /**
+   * The Review box offers Needs attention, then the six values.
+   */
+  public function testReviewOptions(): void {
     $form = $this->exposedForm()['moderation_group'];
     // The Choices widget keeps a plain select; its js-choices class and
     // library are what make it render as one.
     $this->assertSame('select', $form['moderation_state']['#type']);
     $this->assertContains('js-choices', $form['moderation_state']['#attributes']['class'] ?? []);
     $this->assertContains('choices_ui/choices', $form['moderation_state']['#attached']['library'] ?? []);
-    $keys = [];
-    array_walk_recursive($form['moderation_state']['#options'], static function ($label, $key) use (&$keys): void {
-      $keys[] = (string) $key;
-    });
-    $this->assertNotEmpty($keys);
-    $this->assertSame('needs_attention', $keys[0], 'Needs attention comes first.');
-    $this->assertSame('Needs attention (any state)', (string) $form['moderation_state']['#options']['needs_attention']);
-    foreach (array_slice($keys, 1) as $key) {
-      $this->assertStringStartsWith('appverse_editorial-', $key);
+    $this->assertSame([
+      'needs_attention' => 'Needs attention',
+      'not_submitted' => 'Not submitted',
+      'in_review' => 'In review',
+      'changes_requested' => 'Changes requested',
+      'accepted' => 'Accepted',
+      'declined' => 'Declined',
+      'not_reviewed' => 'Not reviewed',
+    ], array_map('strval', $form['moderation_state']['#options']));
+  }
+
+  /**
+   * One repo for each Review value, and one whose two apps differ.
+   *
+   * @return array<string, \Drupal\node\NodeInterface>
+   *   The repos, by the value their card shows, and "mixed".
+   */
+  private function makeRepoPerValue(): array {
+    $repos = [
+      'not_submitted' => $this->makeRepo('Draft', 'draft'),
+      'in_review' => $this->makeRepo('Sent', 'ready_for_review'),
+      'changes_requested' => $this->makeRepo('Sent back', 'needs_adjustment'),
+      'accepted' => $this->makeRepo('Accepted', 'published'),
+      'declined' => $this->makeRepo('Declined', 'declined'),
+      'not_reviewed' => $this->makeRepo('Listed long ago', 'published'),
+      'mixed' => $this->makeRepo('Mixed', 'published'),
+    ];
+    $this->makeReview($repos['accepted'], ['status' => 1]);
+    $this->makeApp($repos['mixed'], [], ['moderation_state' => 'published']);
+    $this->makeApp($repos['mixed'], [], ['moderation_state' => 'needs_adjustment']);
+    return $repos;
+  }
+
+  /**
+   * Each value lists the repos that show it, on the card or an app row.
+   */
+  public function testEachReviewValueListsTheReposWhoseCardShowsIt(): void {
+    $repos = $this->makeRepoPerValue();
+    $expected = [
+      'not_submitted' => ['not_submitted'],
+      'in_review' => ['in_review'],
+      'changes_requested' => ['changes_requested', 'mixed'],
+      'accepted' => ['accepted'],
+      'declined' => ['declined'],
+      'not_reviewed' => ['not_reviewed', 'mixed'],
+    ];
+    foreach ($expected as $value => $names) {
+      $nids = array_map(static fn (string $name): int => (int) $repos[$name]->id(), $names);
+      $this->assertSame($nids, $this->runModeration([$value]), $value);
+      foreach ($names as $name) {
+        $states = $this->container->get('ood_software.repo_states')->forRepo($repos[$name]);
+        $shown = [$states['review'], ...array_column($states['apps'], 'review')];
+        $this->assertContains($value, $shown, "$name shows $value");
+      }
     }
+  }
+
+  /**
+   * A value no repo has lists nothing, rather than everything.
+   */
+  public function testReviewValueWithNoReposListsNothing(): void {
+    $this->makeRepo('Draft', 'draft');
+    $this->assertSame([], $this->runModeration(['declined']));
+  }
+
+  /**
+   * The default list never works out every repo's Review value.
+   */
+  public function testDefaultListDoesNotWorkOutEveryRepo(): void {
+    $this->makeRepo('Ready', 'ready_for_review');
+    $this->assertCount(1, $this->resultNids($this->visitPageAdmin($this->createUser())));
+    $this->assertFalse(\Drupal::cache()->get(RepoStates::CACHE_ID));
+    // Control: picking a value does.
+    $this->runModeration(['in_review']);
+    $this->assertNotFalse(\Drupal::cache()->get(RepoStates::CACHE_ID));
+  }
+
+  /**
+   * In catalog splits the repos three ways.
+   */
+  public function testCatalogValues(): void {
+    $live = $this->makeRepo('Live', 'published');
+    $new = $this->makeRepo('New', 'draft');
+    $declined = $this->makeRepo('Declined', 'declined');
+    $archived = $this->makeRepo('Archived', 'archived');
+    $expected = [
+      'live' => [$live],
+      'not_live' => [$new, $declined],
+      'archived' => [$archived],
+      'All' => [$live, $new, $declined, $archived],
+    ];
+    foreach ($expected as $value => $repos) {
+      $nids = $this->runPageAdmin(['moderation_state' => 'All', 'catalog' => $value]);
+      sort($nids);
+      $this->assertSame(array_map(static fn (NodeInterface $repo): int => (int) $repo->id(), $repos), $nids, $value);
+      if ($value !== 'All') {
+        foreach ($repos as $repo) {
+          $this->assertSame($value, $this->container->get('ood_software.repo_states')->forRepo($repo)['catalog']);
+        }
+      }
+    }
+  }
+
+  /**
+   * A monorepo with one app out of the catalog is listed as both.
+   */
+  public function testCatalogListsAMixedMonorepoUnderBoth(): void {
+    $repo = $this->makeRepo('Mixed', 'published');
+    foreach (['published', 'needs_adjustment'] as $i => $state) {
+      $app = Node::create([
+        'type' => 'appverse_app',
+        'title' => "App $i",
+        'field_appverse_repo' => $repo->id(),
+        'moderation_state' => $state,
+      ]);
+      $app->setSyncing(TRUE);
+      $app->save();
+    }
+    foreach (['live' => [(int) $repo->id()], 'not_live' => [(int) $repo->id()], 'archived' => []] as $value => $nids) {
+      $this->assertSame($nids, $this->runPageAdmin(['moderation_state' => 'All', 'catalog' => $value]), $value);
+    }
+  }
+
+  /**
+   * A live repo whose update was sent back is told from a new one sent back.
+   */
+  public function testCatalogAndReviewCombine(): void {
+    $live = $this->makeRepo('Live, update sent back', 'published');
+    foreach (['ready_for_review', 'needs_adjustment'] as $state) {
+      $live->set('moderation_state', $state);
+      $live->setNewRevision(TRUE);
+      $live->save();
+    }
+    $new = $this->makeRepo('New, sent back', 'needs_adjustment');
+    $pick = ['moderation_state' => ['changes_requested']];
+    $this->assertSame([(int) $live->id()], $this->runPageAdmin($pick + ['catalog' => 'live']));
+    $this->assertSame([(int) $new->id()], $this->runPageAdmin($pick + ['catalog' => 'not_live']));
+  }
+
+  /**
+   * My Appverse lists everything the user has, whatever the address says.
+   */
+  public function testMyAppverseHasNeitherFilter(): void {
+    $view = Views::getView('my_appverse');
+    $view->setDisplay('page_user');
+    $view->initHandlers();
+    $this->assertArrayNotHasKey('moderation_state', $view->filter);
+    $this->assertArrayNotHasKey('ood_catalog_state', $view->filter);
+  }
+
+  /**
+   * In catalog starts at "- Any -".
+   */
+  public function testCatalogFilterStartsAtAny(): void {
+    $widget = $this->exposedForm()['catalog'];
+    $this->assertSame('In catalog', (string) ($widget['#title'] ?? $this->getPageAdminView()->display_handler->getOption('filters')['ood_catalog_state']['expose']['label']));
+    $this->assertSame('All', $widget['#default_value']);
+    $this->assertSame(
+      ['All' => '- Any -', 'live' => 'Live', 'not_live' => 'Not live', 'archived' => 'Archived'],
+      array_map('strval', $widget['#options']),
+    );
   }
 
   /**
@@ -853,29 +986,43 @@ class ManageReposFiltersTest extends KernelTestBase {
   public function testMarkerWithStateKeepsState(): void {
     $this->makeRepo('Ready', 'ready_for_review');
     $draft = $this->makeRepo('Draft', 'draft');
-    $input = ['ms' => '1', 'moderation_state' => ['appverse_editorial-draft']];
+    $input = ['ms' => '1', 'moderation_state' => ['not_submitted']];
     $this->assertSame([(int) $draft->id()], $this->runPageAdmin($input));
   }
 
   /**
-   * The cleared, submitted form shows every state chip and carries the marker.
+   * "All", and an emptied box, show the six values and not Needs attention.
+   *
+   * @param array<string, mixed> $input
+   *   The address's query.
+   *
+   * @dataProvider everyValueInputs
    */
-  public function testClearedModerationRendersEveryChip(): void {
+  public function testAllSelectsTheSixReviewStates(array $input): void {
     $view = Views::getView('my_appverse');
     $view->setDisplay('page_admin');
-    $view->setExposedInput(['ms' => '1']);
+    $view->setExposedInput($input);
     $view->build();
     $element = $view->exposed_widgets['moderation_group']['moderation_state'];
-    $states = [];
-    array_walk_recursive($element['#options'], static function ($label, $key) use (&$states): void {
-      if (str_starts_with((string) $key, 'appverse_editorial-')) {
-        $states[] = (string) $key;
-      }
-    });
-    $this->assertNotEmpty($states);
+    $this->assertSame(AppverseStates::REVIEW_VALUES, array_values((array) $element['#default_value']));
+
+    // The rendered options are what the reviewer sees: the "All" in the
+    // request must not beat the default and leave the box empty (D8-2930).
     $html = (string) \Drupal::service('renderer')->renderInIsolation($view->exposed_widgets);
-    $this->assertSame(count($states), preg_match_all('#<option value="appverse_editorial-[^"]*"[^>]* selected="selected"#', $html));
+    $this->assertSame(1, preg_match('#<select[^>]*name="moderation_state\[\]".*?</select>#s', $html, $select));
+    preg_match_all('#<option value="([^"]*)"[^>]* selected="selected"#', $select[0], $m);
+    $this->assertSame(AppverseStates::REVIEW_VALUES, $m[1]);
     $this->assertMatchesRegularExpression('#<input[^>]*name="ms"[^>]*value="1"|<input[^>]*value="1"[^>]*name="ms"#', $html);
+  }
+
+  /**
+   * The inputs that mean every state.
+   *
+   * @return array<string, array{array<string, string>}>
+   *   The cases.
+   */
+  public static function everyValueInputs(): array {
+    return ['All' => [['moderation_state' => 'All']], 'an emptied box' => [['ms' => '1']]];
   }
 
   /**
@@ -889,9 +1036,10 @@ class ManageReposFiltersTest extends KernelTestBase {
     // import, so their widgets are absent here; they take the same code path
     // as the two that are present.
     $names = array_values(array_filter(
-      ['assigned', 'organization', 'software', 'validation_status'],
+      ['catalog', 'assigned', 'organization', 'software', 'validation_status'],
       static fn (string $name) => isset($view->exposed_widgets[$name]),
     ));
+    $this->assertContains('catalog', $names);
     $this->assertContains('assigned', $names);
     $this->assertContains('software', $names);
     foreach ($names as $name) {
@@ -912,39 +1060,13 @@ class ManageReposFiltersTest extends KernelTestBase {
   }
 
   /**
-   * The All value shows a chip for every state, not Needs attention.
-   */
-  public function testAllRendersEveryStateChip(): void {
-    $view = Views::getView('my_appverse');
-    $view->setDisplay('page_admin');
-    $view->setExposedInput(['moderation_state' => 'All']);
-    $view->build();
-    $element = $view->exposed_widgets['moderation_group']['moderation_state'];
-    $keys = [];
-    array_walk_recursive($element['#options'], static function ($label, $key) use (&$keys): void {
-      $keys[] = (string) $key;
-    });
-    $states = array_values(array_filter($keys, static fn (string $k) => str_starts_with($k, 'appverse_editorial-')));
-    $this->assertNotEmpty($states);
-    $default = array_map('strval', array_values((array) $element['#default_value']));
-    $this->assertEqualsCanonicalizing($states, $default);
-    $this->assertNotContains('needs_attention', $default);
-
-    // The rendered options are what the reviewer sees: the "All" in the
-    // request must not beat the default and leave the box empty (D8-2930).
-    $html = (string) \Drupal::service('renderer')->renderInIsolation($view->exposed_widgets);
-    $this->assertSame(count($states), preg_match_all('#<option value="appverse_editorial-[^"]*"[^>]* selected="selected"#', $html));
-    $this->assertDoesNotMatchRegularExpression('#<option value="needs_attention"[^>]* selected#', $html);
-  }
-
-  /**
    * Within a state, repos are ordered by title, then nid.
    */
   public function testWithinStateOrderedByTitleThenNid(): void {
     $b = $this->makeRepo('b');
     $a1 = $this->makeRepo('a');
     $a2 = $this->makeRepo('a');
-    $this->assertSame([(int) $a1->id(), (int) $a2->id(), (int) $b->id()], $this->runPageAdmin(['moderation_state' => ['appverse_editorial-ready_for_review']]));
+    $this->assertSame([(int) $a1->id(), (int) $a2->id(), (int) $b->id()], $this->runPageAdmin(['moderation_state' => ['in_review']]));
   }
 
   /**
@@ -1076,6 +1198,7 @@ class ManageReposFiltersTest extends KernelTestBase {
       'Show all' => ['assigned' => 'All'],
       'a submitted form' => ['ms' => '1', 'title' => '', 'assigned' => 'All', 'moderation_state' => ['needs_attention' => 'needs_attention']],
       'an emailed link' => ['moderation_state' => 'All'],
+      'In catalog alone' => ['moderation_state' => 'All', 'catalog' => 'not_live'],
       'a page of the full list' => ['page' => '0'],
     ] as $case => $query) {
       $this->assertEqualsCanonicalizing($both, $this->resultNids($this->visitPageAdmin($mine, $query)), $case);
@@ -1106,7 +1229,92 @@ class ManageReposFiltersTest extends KernelTestBase {
 
     $variables = ['view' => $this->visitPageAdmin($mine, ['assigned' => 'me'])];
     ood_software_preprocess_views_view($variables);
-    $this->assertArrayNotHasKey('attachment_before', $variables, 'Choosing the filter needs no explanation.');
+    $this->assertArrayNotHasKey('ood_software_assigned_default', $variables['attachment_before'], 'Choosing the filter needs no explanation.');
+  }
+
+  /**
+   * In catalog on its own is a chosen filter, so the assigned default is off.
+   */
+  public function testCatalogAloneKeepsAFirstVisitsDefaultOff(): void {
+    $mine = $this->createUser();
+    $this->makeRepo('Mine', 'ready_for_review', ['field_repo_assigned_reviewer' => $mine->id()]);
+    $view = $this->visitPageAdmin($mine, ['catalog' => 'live']);
+    $this->assertArrayNotHasKey('assigned', $view->getExposedInput());
+  }
+
+  /**
+   * Links saved or emailed before D8-3195 still open a list.
+   *
+   * @param string|array<int|string, string> $old
+   *   The moderation_state in the address.
+   * @param string|string[] $review
+   *   The Review values it stands for now.
+   * @param string|null $catalog
+   *   The In catalog value, if any.
+   *
+   * @dataProvider oldStateLinks
+   */
+  public function testOldStateLinksStillOpenAList(string|array $old, string|array $review, ?string $catalog = NULL): void {
+    $this->makeRepo('Any', 'draft');
+    $view = $this->visitPageAdmin($this->createUser(), ['moderation_state' => $old]);
+    $this->assertSame([], \Drupal::messenger()->messagesByType('error'));
+    $this->assertEmpty($view->build_info['abort'] ?? FALSE, 'The filter form accepted the values.');
+    $input = $view->getExposedInput();
+    $this->assertSame($review, is_array($input['moderation_state']) ? array_values($input['moderation_state']) : $input['moderation_state']);
+    $this->assertSame($catalog, $input['catalog'] ?? NULL);
+  }
+
+  /**
+   * Old addresses and what they mean now.
+   *
+   * @return array<string, array<int, mixed>>
+   *   The cases.
+   */
+  public static function oldStateLinks(): array {
+    $e = 'appverse_editorial-';
+    return [
+      'draft' => [[$e . 'draft'], ['not_submitted']],
+      'ready for review' => [[$e . 'ready_for_review'], ['in_review']],
+      'needs adjustment' => [[$e . 'needs_adjustment'], ['changes_requested']],
+      'declined' => [[$e . 'declined'], ['declined']],
+      'the old emails\' two states' => [[$e . 'ready_for_review', $e . 'needs_adjustment'], ['in_review', 'changes_requested']],
+      'a plain string' => [$e . 'draft', ['not_submitted']],
+      'published' => [[$e . 'published'], 'All', 'live'],
+      'archived' => [[$e . 'archived'], 'All', 'archived'],
+      'published and archived' => [[$e . 'published', $e . 'archived'], 'All'],
+      'published with draft' => [[$e . 'published', $e . 'draft'], ['not_submitted']],
+      'published with needs attention' => [['needs_attention', $e . 'published'], ['needs_attention']],
+      'a typo' => [['nonsense'], 'All'],
+      'another workflow' => [['editorial-draft'], 'All'],
+      'new values' => [['in_review', 'declined'], ['in_review', 'declined']],
+      'needs attention, keyed' => [['needs_attention' => 'needs_attention'], ['needs_attention']],
+      'All' => ['All', 'All'],
+    ];
+  }
+
+  /**
+   * Manage Repos explains the two states; My Appverse does not need to.
+   */
+  public function testExplanationIsOnManageReposOnly(): void {
+    $render = static function (string $display): string {
+      $view = Views::getView('my_appverse');
+      $view->setDisplay($display);
+      $variables = ['view' => $view];
+      ood_software_preprocess_views_view($variables);
+      $build = $variables['attachment_before'] ?? [];
+      return (string) \Drupal::service('renderer')->renderInIsolation($build);
+    };
+    $html = $render('page_admin');
+    $this->assertStringContainsString('What these mean', $html);
+    $this->assertStringContainsString('appverse-hub-states-help', $html);
+    $this->assertDoesNotMatchRegularExpression('/<details[^>]* open/', $html, 'Closed at first.');
+    foreach ([AppverseStates::LIVE, AppverseStates::NOT_LIVE, AppverseStates::ARCHIVED] as $value) {
+      $this->assertStringContainsString('<strong>' . AppverseStates::catalogLabel($value) . '</strong>', $html);
+    }
+    foreach (AppverseStates::REVIEW_VALUES as $value) {
+      $this->assertStringContainsString('<strong>' . AppverseStates::reviewLabel($value) . '</strong>', $html);
+    }
+    $this->assertStringNotContainsString('What these mean', $render('page_user'));
   }
 
 }

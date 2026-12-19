@@ -16,7 +16,7 @@
  *
  * Positional arguments after "--":
  *   1. nid: The appverse_review node id.
- *   2. shape: "single" or "multi".
+ *   2. shape: "single", "multi" or "unchecked".
  *
  * Shapes:
  *   - single: one app. OODT-01 high FAIL (security), QUA-01 low WARN
@@ -29,6 +29,9 @@
  *     every app. App 2 is assigned "<repo title> Software", which a published
  *     app ("<repo title> Other App") under another published repo ("<repo
  *     title> Other") also implements, so its duplicate check compares.
+ *
+ *   - unchecked: one app with no findings, and a repo-wide README check the
+ *     tool did not run (STR-01).
  *
  * Every verdict carries the catalog checks of an inferred repo
  * (field_rvv_catalog), as the review tool sends them, so the page treats the
@@ -53,8 +56,8 @@ if (getenv('IS_DDEV_PROJECT') !== 'true') {
 $extra = $extra ?? [];
 $nid = (string) ($extra[0] ?? '');
 $shape = (string) ($extra[1] ?? '');
-if (!preg_match('/^\d+$/', $nid) || !in_array($shape, ['single', 'multi'], TRUE)) {
-  fwrite(STDERR, "appverse-review-findings: usage: <review nid> <single|multi>\n");
+if (!preg_match('/^\d+$/', $nid) || !in_array($shape, ['single', 'multi', 'unchecked'], TRUE)) {
+  fwrite(STDERR, "appverse-review-findings: usage: <review nid> <single|multi|unchecked>\n");
   exit(1);
 }
 
@@ -70,7 +73,7 @@ $app_ids = $storage->getQuery()->accessCheck(FALSE)
   ->condition('field_appverse_repo', $review->get('field_arv_repo')->target_id)
   ->sort('nid')
   ->execute();
-$want = $shape === 'single' ? 1 : 2;
+$want = $shape === 'multi' ? 2 : 1;
 if (count($app_ids) !== $want) {
   fwrite(STDERR, "appverse-review-findings: shape $shape needs $want member app(s), the repo has " . count($app_ids) . ".\n");
   exit(1);
@@ -192,7 +195,7 @@ foreach (array_values($app_ids) as $app_nid) {
   $index++;
   $app_id = 'app' . $index;
   $own = [];
-  if ($index === 1) {
+  if ($index === 1 && $shape !== 'unchecked') {
     $own[] = $findings['OODT-01'] = appverse_review_findings_make('OODT-01', 'high', 'fail', 'security', 'security', 'Shell command built from user input', $app_id);
     if ($shape === 'single') {
       $own[] = $findings['QUA-01'] = appverse_review_findings_make('QUA-01', 'low', 'warn', 'quality', 'documentation', 'README leaves out the setup steps', $app_id);
@@ -221,6 +224,12 @@ foreach (array_values($app_ids) as $app_nid) {
 }
 
 $review->set('field_arv_verdicts', $verdicts);
+if ($shape === 'unchecked') {
+  $readme = $findings['STR-01'] = appverse_review_findings_make('STR-01', 'info', 'not_checked', 'structure', NULL, 'README check not run: no data for the root README.md.', 'root');
+  $readme->set('field_rvf_defect_key', 'README.md:readme-not-substantive')->save();
+  $review->set('field_arv_repo_findings', [$readme]);
+  $review->set('field_arv_repo_criteria', json_encode(['license' => 'pass', 'readme_substantive' => 'not_checked']));
+}
 $review->save();
 
 echo 'APPVERSE_REVIEW_FINDINGS:' . json_encode([

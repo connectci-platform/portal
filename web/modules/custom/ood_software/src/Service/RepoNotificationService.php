@@ -163,6 +163,34 @@ class RepoNotificationService {
   }
 
   /**
+   * The assigned reviewer turned the review down, so nobody has it (D8-3196).
+   *
+   * Goes to the reviewers who hear about new submissions, since the repo is
+   * waiting for one of them again.
+   *
+   * @param \Drupal\node\NodeInterface $repo
+   *   The repo.
+   * @param \Drupal\Core\Session\AccountInterface $by
+   *   Who turned it down.
+   * @param bool $decided
+   *   Whether its review was already decided, so no reviewer is needed yet.
+   *
+   * @return int
+   *   How many were emailed.
+   */
+  public function notifyTurnedDown(NodeInterface $repo, AccountInterface $by, bool $decided = FALSE): int {
+    $others = array_filter($this->admins(TRUE), fn (UserInterface $user): bool => (int) $user->id() !== (int) $by->id());
+    $sent = $this->sendToUsers($others, 'review_turned_down', $repo, ['by' => $by->getDisplayName(), 'decided' => $decided]);
+    if ($sent === 0) {
+      $this->logger->warning('Nobody was emailed that @name turned down the review of @title: no other active reviewer takes these emails.', [
+        '@name' => $by->getDisplayName(),
+        '@title' => $repo->label(),
+      ]);
+    }
+    return $sent;
+  }
+
+  /**
    * A release started a re-review of a live repo.
    */
   public function notifyUpdateSubmitted(NodeInterface $repo, string $tag): void {
@@ -233,7 +261,7 @@ class RepoNotificationService {
       ->condition('status', 1)
       ->condition('roles', self::SITE_DEVELOPER_ROLE)
       ->execute();
-    return array_values(array_filter($storage->loadMultiple($uids), fn ($user) => $user instanceof UserInterface));
+    return array_values($storage->loadMultiple($uids));
   }
 
   /**
@@ -271,7 +299,10 @@ class RepoNotificationService {
         continue;
       }
       $seen[$user->id()] = TRUE;
-      $this->dispatch($key, $user->getEmail(), $user->getPreferredLangcode(), $repo, $extras);
+      $this->dispatch($key, $user->getEmail(), $user->getPreferredLangcode(), $repo, $extras + [
+        // The queue is closed to an assignee without the permission.
+        'can_open_queue' => $user->hasPermission(ReviewAssignment::PERMISSION),
+      ]);
     }
     return count($seen);
   }
@@ -322,7 +353,7 @@ class RepoNotificationService {
       ->execute();
     $users = [];
     foreach ($this->entityTypeManager->getStorage('user')->loadMultiple($uids) as $user) {
-      if ($user instanceof UserInterface && !($optional && $this->optedOut($user))) {
+      if (!($optional && $this->optedOut($user))) {
         $users[] = $user;
       }
     }

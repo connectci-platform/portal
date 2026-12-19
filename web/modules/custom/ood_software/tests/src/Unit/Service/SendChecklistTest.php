@@ -86,4 +86,16 @@ class SendChecklistTest extends UnitTestCase {
     ];
   }
 
+  /**
+   * A required check not run waits only for an app being accepted (D8-2998).
+   */
+  public function testUncheckedGates(): void {
+    $app = ['name' => 'One', 'decision' => 'accept', 'outcome' => 'none', 'note' => '', 'backed' => TRUE, 'kept' => TRUE];
+    $gates = [['target' => 'finding-9', 'name' => 'License', 'apps' => [1, 2]]];
+    $items = SendChecklist::missing([1 => ['decision' => 'request_changes'] + $app, 2 => $app], 'Text.', $gates);
+    $this->assertSame(['finding-9'], array_column($items, 'target'), 'Once, though it is for both apps.');
+    $this->assertSame([], SendChecklist::missing([1 => ['decision' => 'reject'] + $app], 'Text.', $gates));
+    $this->assertSame([], SendChecklist::missing([3 => $app], 'Text.', $gates), 'Another app is not held up.');
+  }
+
 }

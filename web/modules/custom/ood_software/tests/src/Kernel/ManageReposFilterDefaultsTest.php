@@ -226,15 +226,17 @@ class ManageReposFilterDefaultsTest extends KernelTestBase {
     $moderationFilter = $view->filter['moderation_state'];
     $this->assertFalse($moderationFilter->broken(), 'moderation_state filter must resolve to a real handler, not "broken".');
     $this->assertSame('node_field_data', $moderationFilter->table);
-    $this->assertSame('ood_software_moderation_state', $moderationFilter->getPluginId());
+    $this->assertSame('ood_software_review_state', $moderationFilter->getPluginId());
     $this->assertSame(['needs_attention' => 'needs_attention'], $moderationFilter->value, 'Needs attention is the default.');
-    $this->assertTrue((bool) $moderationFilter->options['needs_attention']);
+    $this->assertArrayNotHasKey('needs_attention', $moderationFilter->options);
     // Core's moderation_state filter is left alone, so other views keep their
     // plugin and gain no dependency on ood_software.
     $nodeData = $this->container->get('views.views_data')->get('node_field_data');
     $this->assertSame('moderation_state_filter', $nodeData['moderation_state']['filter']['id']);
-    $this->assertSame('ood_software_moderation_state', $nodeData['ood_moderation_state']['filter']['id']);
-    $this->assertSame('moderation_state', $moderationFilter->realField);
+    $this->assertArrayNotHasKey('ood_moderation_state', $nodeData);
+    $this->assertSame('nid', $moderationFilter->realField);
+    $this->assertSame('ood_software_catalog_state', $view->filter['ood_catalog_state']->getPluginId());
+    $this->assertFalse($view->filter['ood_catalog_state']->broken());
 
     $this->assertArrayHasKey('uid', $view->filter, 'The new Contributor (uid) filter must exist on page_admin.');
     $contributorFilter = $view->filter['uid'];

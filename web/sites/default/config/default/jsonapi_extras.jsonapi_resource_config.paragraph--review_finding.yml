@@ -152,6 +152,12 @@ resourceFields:
     publicName: field_rvf_evidence
     enhancer:
       id: ''
+  field_rvf_gate_result:
+    disabled: false
+    fieldName: field_rvf_gate_result
+    publicName: field_rvf_gate_result
+    enhancer:
+      id: ''
   field_rvf_line:
     disabled: false
     fieldName: field_rvf_line

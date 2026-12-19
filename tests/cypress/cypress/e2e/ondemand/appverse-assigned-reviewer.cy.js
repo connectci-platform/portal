@@ -4,7 +4,9 @@
  * A regular authenticated user, with no "administer appverse content"
  * permission and no appverse_pm role, can open and edit a review when they
  * are the repo's assigned Reviewer (field_repo_assigned_reviewer) and not the
- * repo's owner. They do not see the Reviewer field, since only PMs change it.
+ * repo's owner. They do not see the Reviewer field, since only PMs change it,
+ * but they can turn the review down, which the assignment email links to
+ * (D8-3196).
  * A non-PM user who is not assigned gets access denied on an unpublished
  * review.
  *
@@ -95,7 +97,7 @@ describe('Appverse review for the assigned Reviewer', () => {
 
     // Only PMs change the Reviewer, so the field is not shown to this user.
     cy.get('[name="assignee"]').should('not.exist');
-    cy.get('.assignee-block').should('not.exist');
+    cy.get('.assignee-block').should('contain.text', 'You are the reviewer.');
 
     cy.get('textarea[name="new_note"]').should('have.attr', 'placeholder', 'Add a note…')
       .scrollIntoView()
@@ -115,5 +117,21 @@ describe('Appverse review for the assigned Reviewer', () => {
     cy.visit(url, { failOnStatusCode: false });
     cy.contains(/Access denied|You are not authorized/i).should('be.visible');
     cy.get('textarea[name="new_note"]').should('not.exist');
+  });
+
+  // Last, since it ends the assignment the first test relies on.
+  it('lets the assigned Reviewer turn the review down', () => {
+    cy.visit(`/appverse/review/${assigned.reviewNid}`);
+    cy.contains('.assignee-block a', 'Turn down this review').click();
+
+    cy.location('pathname').should('eq', `/appverse/repo/${assigned.nid}/turn-down`);
+    cy.contains(`Turn down the review of ${ASSIGNED_TITLE}?`).should('be.visible');
+    cy.get('input[value="Turn down"]').click();
+    cy.contains(`You turned down the review of ${ASSIGNED_TITLE}.`).should('be.visible');
+
+    cy.request({ url: `/appverse/review/${assigned.reviewNid}`, failOnStatusCode: false })
+      .its('status').should('eq', 403);
+    cy.request({ url: `/appverse/repo/${assigned.nid}/turn-down`, failOnStatusCode: false })
+      .its('status').should('eq', 403);
   });
 });
