@@ -1,0 +1,40 @@
+name: (A) Weekly Ask.CI API contract check
+# Runs AskCiLiveTest against the real ask.cyberinfrastructure.org API, so a
+# change to the fields the portal reads is caught within a week. PR runs never
+# call Ask.CI: the PHPUnit shards skip the askci_live group, and the test skips
+# itself unless ASKCI_LIVE=1 (D8-3146).
+on:
+  schedule:
+    - cron: '0 12 * * 1'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Composer install
+        run: composer install --no-interaction --no-progress
+        env:
+          COMPOSER_AUTH: '{"github-oauth": {"github.com": "${{ secrets.GH_TOKEN_REPO }}"}}'
+
+      - name: Run the Ask.CI contract test
+        run: |
+          mkdir -p web/profiles
+          vendor/bin/phpunit -c web/core --testdox \
+            web/modules/custom/access/modules/access_affinitygroup/tests/src/Unit/AskCiLiveTest.php
+        env:
+          ASKCI_LIVE: '1'
+
+      - name: Notify Slack on failure
+        if: ${{ failure() && !cancelled() }}
+        uses: rtCamp/action-slack-notify@v2
+        env:
+          SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK }}
+          SLACK_TITLE: 'Ask.CI API contract check failed'
+          SLACK_MESSAGE: 'The weekly Ask.CI contract test failed: the API may have changed, or Ask.CI is down. ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}'
+          SLACK_CHANNEL: cypress-git-notifications

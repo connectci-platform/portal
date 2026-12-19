@@ -114,9 +114,11 @@ describe("Test JSON:API is read-only", () => {
       });
     });
 
-    it("GET /jsonapi/views/mcp_my_affinity_groups/page_1 still returns 200", () => {
+    // The MCP views are limited to the mcp_service role (D8-3183), so a view
+    // read is checked on the public series feed instead.
+    it("GET /jsonapi/views/entity_series_json_feed/page_1 still returns 200", () => {
       cy.request({
-        url: '/jsonapi/views/mcp_my_affinity_groups/page_1',
+        url: '/jsonapi/views/entity_series_json_feed/page_1',
         failOnStatusCode: false,
       }).then((response) => {
         expect(response.status).to.eq(200);

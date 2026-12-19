@@ -598,7 +598,7 @@
         <div class="decision-app">
           {% if page.apps|length > 1 %}<div class="decision-app-name">{{ app.name }}</div>{% endif %}
           {% if can_decide %}
-            {{ attribute(form.conclusion, app.pid) }}
+            <div id="decision-{{ app.pid }}">{{ attribute(form.conclusion, app.pid) }}</div>
           {% else %}
             <div class="decision-value">{{ page.conclusion_labels[app.conclusion] ?? 'Not decided'|t }}</div>
           {% endif %}
@@ -616,7 +616,7 @@
          them apart at a glance. No rules between sections; the bars do that
          work now (appverse-planning#53). #}
       <div class="sidebar-bar"><h2 class="sec">{{ 'Email to Contributor'|t }}</h2></div>
-      {% if can_decide %}{{ form.response }}{% else %}<div class="arv-text">{{ page.response }}</div>{% endif %}
+      {% if can_decide %}<div id="arv-response">{{ form.response }}</div>{% else %}<div class="arv-text">{{ page.response }}</div>{% endif %}
 
       <div class="sidebar-bar"><h2 class="sec">{{ 'Public Summary'|t }}</h2></div>
       {# Editable after the decision too (D8-3192). #}
@@ -639,7 +639,7 @@
                preview (appverse-planning#53). #}
             <div class="publish-note">
               {{ can_decide
-                ? 'Save your work, or send the decision. Sending opens a preview of the email first.'|t
+                ? 'Save your work, preview the email, or send the decision. Sending shows you the email first.'|t
                 : 'Save your work on this review.'|t }}
             </div>
           {% endif %}

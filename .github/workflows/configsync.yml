@@ -13,6 +13,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
+      # GitHub's runners come signed in to Docker Hub with a shared account.
+      # When Docker Hub refuses that login, public images fail to download.
+      - name: Sign out of the shared Docker Hub account
+        run: docker logout
+
       - uses: ./.github/actions/dingorunner
         env:
           runner: bkup

@@ -34,15 +34,16 @@ When an item is resolved, delete it from this file.
   `composer.json`, change the requirement back to a normal constraint (for example
   `^2.0.2`), run `composer update drupal/domain_menu_access`, and verify domain-specific
   menu visibility still works.
-- **Last checked:** 2026-12-08 — issue status still Needs review (`8`); latest release
-  is 2.0.1; no upstream commits since 2025-04-08. Not triggered.
+- **Last checked:** 2026-12-18 — issue status still Needs review (`8`); latest release is
+  2.0.1; no commits on 2.0.x since 2025-04-08. Not triggered.
 
 ## better_exposed_filters — held on 7.x until select2 is replaced (D8-3163)
 
 - **Current:** `drupal/better_exposed_filters` `^7.2` (7.2.0, `^10.3 || ^11 || ^12`) with
   `patches/bef-autosubmit-blur-resubmit-and-stale-cursor.patch` (jQuery version, D8-2813).
   BEF 8.x dropped annotation-based widget plugins, which breaks the `bef_select2` widget
-  from the abandoned `drupal/select2` module (11 exposed filters across 6 views). A port of
+  from the abandoned `drupal/select2` module. No views use `bef_select2` any more (D8-3163
+  deploy 1 moved them to Choices.js), but `drupal/select2` is still required. A port of
   the autosubmit patch to BEF 8's vanilla-JS `auto_submit.js` is saved at
   `docs/bef-8-autosubmit-blur-resubmit-and-stale-cursor.patch`.
 - **Trigger:** either (a) D8-3163 is done and no config references `bef_select2`, or
@@ -58,9 +59,10 @@ When an item is resolved, delete it from this file.
   the new release), delete the docs copy, run `composer patches-relock` and
   `composer patches-repatch`, `drush updb`, export the changed views, and run
   `ccmnet/members-search-autosubmit.cy.js` and `ccmnet/members-facets.cy.js`.
-- **Last checked:** 2026-12-03 — supported branches 6.0, 7.1, 7.2, 8.0; latest 7.2.0
-  (2026-10-09) and 8.0.0 (2026-12-01); no 7.x EOL announced; 6 views still use
-  `bef_select2`. Not triggered.
+- **Last checked:** 2026-12-18 — trigger (a) met except for ticket status: no `bef_select2` in
+  config on main or live; D8-3163 is In Review, with the BEF 8 upgrade in its deploy 2.
+  Supported branches are now 7.1 and 8.0 (7.2 dropped); latest 7.2.0 and 8.0.1
+  (2026-12-11); no 7.x EOL announced.
 
 ## email_change_verification — waiting on a Drupal 11 release (or deprecation)
 
@@ -86,9 +88,8 @@ When an item is resolved, delete it from this file.
   migrate to `drupal/email_confirmer` + `email_confirmer_user`: port the subject, body,
   message, and 8-hour timeout from `email_change_verification.config`, and decide how to
   handle pending `mail_change` values at cutover.
-- **Last checked:** 2026-12-08 — latest release is still 1.0.0 (`^9.1 || ^10`); MR !7
-  (D11) open and unmerged; issue #3337087 is Postponed (`4`), no deprecation. Not
-  triggered.
+- **Last checked:** 2026-12-18 — latest release is still 1.0.0 (`^9.1 || ^10`); MR !7 (D11)
+  open and unmerged; issue #3337087 is Postponed (`4`), no deprecation. Not triggered.
 
 ## jsonapi_views — local patch for NULL view preview (500 on failed contextual argument)
 
@@ -113,8 +114,8 @@ When an item is resolved, delete it from this file.
 - **Action:** update `drupal/jsonapi_views`, remove its entry from
   `composer.patches.json`, delete the patch file, run `composer patches-relock` and
   `composer patches-repatch`, then run the accessmatch3 `x-api` Cypress specs.
-- **Last checked:** 2026-12-08 — upstream issue #3599429 now exists (opened 2026-12-04,
-  still open, no fix); latest release is 1.2.0. Not triggered.
+- **Last checked:** 2026-12-18 — upstream issue #3599429 still open, no merge request found;
+  latest release is 1.2.0. Not triggered.
 
 ## access_misc Ban → Advanced Ban migration code — remove once it has run on live
 
@@ -140,8 +141,8 @@ When an item is resolved, delete it from this file.
   `access_misc_update_10046()` but reduce it to an empty no-op, so the update
   numbering stays intact. Keep `AdvbanProviderExpiryTest.php`, which tests ongoing
   behavior.
-- **Last checked:** 2026-12-10 — added; D8-3169 not yet deployed to live. Not
-  triggered.
+- **Last checked:** 2026-12-18 — **Triggered.** On live: `advban` installed, `ban` uninstalled,
+  state key gone, schema 10046, deploy hook recorded, 700 "Migrated from Ban" rows.
 
 ## choices/choices — overridden until Webform pins Choices 11.1.0 or later (D8-3163)
 
@@ -158,4 +159,5 @@ When an item is resolved, delete it from this file.
   `extra.merge-plugin.include` in `composer.json` (drop `_include_order_note` with it),
   run `composer update choices/choices`, and check that a select label containing `&`
   renders once-escaped on a Choices widget.
-- **Last checked:** 2026-12-11 — Webform 6.3.2 pins 11.0.2. Not triggered.
+- **Last checked:** 2026-12-18 — latest Webform is 6.3.2 (installed), which pins 11.0.2. Not
+  triggered.
