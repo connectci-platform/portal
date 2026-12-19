@@ -11,7 +11,7 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
  * that list current as the reviewer types, from the same texts (texts()), but
  * has its own copy of the rules: change both.
  *
- * This is guidance. ReviewDecision, ReviewFloors and
+ * This is guidance. ReviewDecision, ReviewFloors, GateCheck and
  * DuplicateCheck::problems() are what refuse a send, and the email preview
  * lists what they say.
  *
@@ -28,11 +28,13 @@ final class SendChecklist {
    *   a saved "No other app" from before that needed a rationale.
    * @param string $response
    *   The email to the contributor.
+   * @param array<int, array{target: string, name: string, apps: array<int, int|string>}> $gates
+   *   Required checks waiting for the reviewer's result (GateCheck).
    *
    * @return array<int, array{target: string, text: \Drupal\Core\StringTranslation\TranslatableMarkup}>
    *   The items. target is an element id on the review page, or ''.
    */
-  public static function missing(array $apps, string $response): array {
+  public static function missing(array $apps, string $response, array $gates = []): array {
     if ($apps === []) {
       return [['target' => '', 'text' => new TranslatableMarkup('The review has no apps to decide.')]];
     }
@@ -46,6 +48,9 @@ final class SendChecklist {
     $overall = ReviewProgress::strictestDecision(array_column($apps, 'decision'));
     if ($overall !== NULL && $overall !== 'accept' && trim($response) === '') {
       $items[] = ['target' => 'arv-response', 'text' => self::text('response')];
+    }
+    foreach (GateCheck::blocking(array_map(static fn (array $app): ?string => $app['decision'], $apps), $gates) as $gate) {
+      $items[] = ['target' => $gate['target'], 'text' => self::text('gate', $gate['name'])];
     }
     foreach ($apps as $pid => $app) {
       $recorded = isset(DuplicateCheck::OUTCOMES[$app['outcome'] ?? '']);
@@ -72,7 +77,7 @@ final class SendChecklist {
    */
   public static function texts(): array {
     $texts = [];
-    foreach (['decision', 'response', 'duplicate', 'duplicate_rationale', 'rationale'] as $key) {
+    foreach (['decision', 'response', 'gate', 'gate_failed', 'duplicate', 'duplicate_rationale', 'rationale'] as $key) {
       $texts[$key] = strtr((string) self::text($key, '[app]'), ['[app]' => '@app']);
     }
     return $texts;
@@ -86,6 +91,9 @@ final class SendChecklist {
     return match ($key) {
       'decision' => new TranslatableMarkup('Choose a decision for @app.', $args),
       'response' => new TranslatableMarkup('Write the email to the contributor.'),
+      'gate' => GateCheck::text($app),
+      // The page's script alone needs it: once saved, accepting is not offered.
+      'gate_failed' => new TranslatableMarkup('Choose another decision: @app failed.', $args),
       'duplicate' => new TranslatableMarkup('Record the duplicate check for @app.', $args),
       'duplicate_rationale' => new TranslatableMarkup('Record the duplicate check for @app, with a rationale.', $args),
       default => new TranslatableMarkup('Write the rationale for the duplicate check on @app.', $args),

@@ -12,6 +12,7 @@ dependencies:
     - field.field.paragraph.review_finding.field_rvf_defect_key
     - field.field.paragraph.review_finding.field_rvf_dismissed
     - field.field.paragraph.review_finding.field_rvf_evidence
+    - field.field.paragraph.review_finding.field_rvf_gate_result
     - field.field.paragraph.review_finding.field_rvf_line
     - field.field.paragraph.review_finding.field_rvf_override_at
     - field.field.paragraph.review_finding.field_rvf_override_by
@@ -82,6 +83,7 @@ hidden:
   field_rvf_defect_key: true
   field_rvf_dismissed: true
   field_rvf_evidence: true
+  field_rvf_gate_result: true
   field_rvf_line: true
   field_rvf_override_at: true
   field_rvf_override_by: true

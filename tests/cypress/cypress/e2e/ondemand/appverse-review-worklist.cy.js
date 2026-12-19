@@ -19,7 +19,7 @@ const FINDINGS_SCRIPT = '/var/www/html/tests/cypress/cypress/fixtures/scripts/ap
 // Seeds a repo with one review and its findings. Yields the review nid and
 // the findings script's result: {apps: [verdict pid], findings: {rule: pid}}.
 function seedReview(title, shape) {
-  const apps = shape === 'single' ? 1 : 2;
+  const apps = shape === 'multi' ? 2 : 1;
   const seedCmd = `ddev drush php:script ${SEED_SCRIPT} -- '${title}' ready_for_review ${apps} draft review < /dev/null`;
   return cy.exec(seedCmd, { timeout: 90000 }).then((res) => {
     const match = (res.stdout || '').match(/^APPVERSE_SEED_RESULT:(\{.*\})\s*$/m);
@@ -352,6 +352,57 @@ describe('Appverse review worklist', () => {
       cy.get('.arv-page input[type="submit"]').should('not.exist');
       cy.contains('a', 'Back to the review').click();
       cy.get(`textarea[name="duplicate[${second}][note]"]`).should('have.value', 'Uses containers instead of modules.');
+    });
+  });
+
+  it('takes the reviewer\'s result for a required check that was not run (D8-2998)', () => {
+    seedReview('Review Worklist Unchecked', 'unchecked').then((seed) => {
+      const pid = seed.apps[0];
+      const finding = seed.findings['STR-01'];
+      const row = `#finding-${finding}`;
+      const left = 'Check README substantive yourself';
+      const open = () => cy.get(row).find('.expand-hint').click();
+      cy.visit(`/appverse/review/${seed.reviewNid}`);
+      cy.get(`#duplicate-${pid}`).find(`[name="confirm_duplicate__${pid}"]`).click();
+      cy.get(`#duplicate-${pid}`).should('contain.text', 'No other app for this software');
+      cy.get(`select[name="conclusion[${pid}]"]`).select('accept');
+      cy.get('textarea[name="response"]').type('Thanks, this is accepted.');
+      cy.get('#arv-send-reason li').should('have.length', 1).and('contain.text', left);
+      cy.get('input[name="send_decision"]').should('be.disabled');
+
+      // A result needs its note.
+      open();
+      cy.get(row).find(`input[name="gate_result[${finding}]"][value="pass"]`).check();
+      cy.get(row).find('[name^="save_finding__"]').click();
+      cy.get(row).find(`textarea[name="prose[${finding}]"]`).should('have.attr', 'aria-invalid', 'true');
+      cy.get('input[name="send_decision"]').should('be.disabled');
+
+      cy.get(row).find(`textarea[name="prose[${finding}]"]`).type('Covers install and configuration.');
+      cy.get(row).find('[name^="save_finding__"]').click();
+      cy.get(row).find('.arv-saved').should('have.text', 'Saved.');
+      cy.get('#arv-send-reason').should('not.be.visible');
+      cy.get('input[name="send_decision"]').should('not.be.disabled');
+
+      // It can be changed, and Failed takes Accept away.
+      cy.visit(`/appverse/review/${seed.reviewNid}`);
+      cy.get(row).should('contain.text', 'Passed by');
+      cy.get(`select[name="conclusion[${pid}]"] option[value="accept"]`).should('exist');
+      // A passed check is listed in the closed Passed checks fold.
+      cy.get(row).parents('details').invoke('attr', 'open', '');
+      open();
+      cy.get(row).find(`input[name="gate_result[${finding}]"][value="fail"]`).check();
+      cy.get('#arv-send-reason li').should('have.length', 1).and('contain.text', 'README substantive failed');
+      cy.get('input[name="send_decision"]').should('be.disabled');
+      cy.get(row).find('.finding-cancel').click();
+      cy.get('input[name="send_decision"]').should('not.be.disabled');
+      open();
+      cy.get(row).find(`input[name="gate_result[${finding}]"][value="fail"]`).check();
+      cy.get(row).find('[name^="save_finding__"]').click();
+      cy.get(row).find('.arv-saved').should('have.text', 'Saved.');
+      cy.visit(`/appverse/review/${seed.reviewNid}`);
+      cy.get(row).should('contain.text', 'Failed by');
+      cy.get(`select[name="conclusion[${pid}]"] option[value="accept"]`).should('not.exist');
+      cy.get(`select[name="conclusion[${pid}]"] option[value="request_changes"]`).should('exist');
     });
   });
 
