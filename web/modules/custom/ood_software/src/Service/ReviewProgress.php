@@ -245,6 +245,41 @@ final class ReviewProgress {
   }
 
   /**
+   * The sentence on a contributor's hub card, from the states it shows.
+   *
+   * @param string $review
+   *   The Review value, see AppverseStates.
+   * @param string $catalog
+   *   The In catalog value.
+   * @param bool $precheckReady
+   *   Whether the automated check has landed for this round.
+   * @param bool $readyToPublish
+   *   Whether an accepted app is waiting for a reviewer's Publish.
+   * @param bool $draft
+   *   Whether the repo is a draft, whose button is Send for review.
+   */
+  public static function sentenceFor(string $review, string $catalog, bool $precheckReady, bool $readyToPublish, bool $draft): string {
+    $live = $catalog === AppverseStates::LIVE;
+    return (string) match (TRUE) {
+      $review === AppverseStates::NOT_SUBMITTED => t('Not submitted yet.'),
+      $review === AppverseStates::IN_REVIEW && $live => ($precheckReady
+        ? t('Live, and your update is in review. The automated check is ready to read, and a reviewer will respond by email.')
+        : t('Live, and your update is in review. A reviewer will respond by email.')),
+      $review === AppverseStates::IN_REVIEW => ($precheckReady
+        ? t('In review. The automated check is ready to read, and a reviewer will respond by email.')
+        : t('In review. A reviewer will respond by email.')),
+      $review === AppverseStates::CHANGES_REQUESTED => ($draft
+        ? t('Changes requested. Read the review, fix the repo on GitHub, then click Send for review. Questions? Reply to the review email.')
+        : t('Changes requested. Read the review, fix the repo on GitHub, then click Re-submit. Questions? Reply to the review email.')),
+      $review === AppverseStates::DECLINED => t('Declined. The review says why.'),
+      $review === AppverseStates::ACCEPTED && $readyToPublish => t('Accepted. A reviewer will publish it.'),
+      $live => t('Live in the Appverse catalog.'),
+      $review === AppverseStates::ACCEPTED => t('Accepted, but not in the catalog now.'),
+      default => '',
+    };
+  }
+
+  /**
    * One chip for a hub card: where the repo is, in a few words.
    *
    * The five-step line is a lot to scan down a list, so the cards carry a

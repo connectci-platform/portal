@@ -110,7 +110,11 @@ services:
   # (appverse-planning#31).
   ood_software.repo_progress:
     class: Drupal\ood_software\Service\RepoProgress
-    arguments: ['@entity_type.manager']
+    arguments: ['@entity_type.manager', '@ood_software.repo_member_apps']
+  # What In catalog and Review say for a repo and its apps (D8-3195).
+  ood_software.repo_states:
+    class: Drupal\ood_software\Service\RepoStates
+    arguments: ['@entity_type.manager', '@ood_software.repo_progress', '@cache.default']
   # Carries out a review's decision on the review, its repo and its apps
   # (appverse-planning#29, #30, #32).
   ood_software.review_decision_applier:

@@ -24,6 +24,7 @@ use Drupal\ood_software\Service\RepoSyncService;
 use Drupal\ood_software\Service\RepoMemberApps;
 use Drupal\ood_software\Service\RepoNotificationService;
 use Drupal\ood_software\Service\RepoProgress;
+use Drupal\ood_software\Service\RepoStates;
 use Drupal\ood_software\Service\ReviewAssignment;
 use Drupal\ood_software\Plugin\GitHubService;
 
@@ -46,6 +47,7 @@ final class AppverseHubController extends ControllerBase {
     protected ReviewAssignment $reviewAssignment,
     protected RepoNotificationService $notifier,
     protected RepoProgress $repoProgress,
+    protected RepoStates $repoStates,
   ) {}
 
   public static function create(ContainerInterface $container): self {
@@ -60,6 +62,7 @@ final class AppverseHubController extends ControllerBase {
       $container->get('ood_software.review_assignment'),
       $container->get('ood_software.repo_notifier'),
       $container->get('ood_software.repo_progress'),
+      $container->get('ood_software.repo_states'),
     );
   }
 
@@ -143,7 +146,7 @@ final class AppverseHubController extends ControllerBase {
         ));
       }
 
-      $parsedRootYml = $appverseYml !== NULL ? (\Symfony\Component\Yaml\Yaml::parse($appverseYml) ?: []) : [];
+      $parsedRootYml = $appverseYml !== NULL ? (\Drupal\Component\Serialization\Yaml::decode($appverseYml) ?: []) : [];
       $parsedRootYml = is_array($parsedRootYml) ? $parsedRootYml : [];
 
       // Always call resolveRepo first so repo-level fields
@@ -418,9 +421,7 @@ final class AppverseHubController extends ControllerBase {
       // validationRequired=TRUE but no recent validate(). The transition is
       // gated upstream (workflow permission check + custom_access route
       // requirement); skipping the implicit re-validate is safe here.
-      if (method_exists($fresh, 'setValidationRequired')) {
-        $fresh->setValidationRequired(FALSE);
-      }
+      $fresh->setValidationRequired(FALSE);
       $fresh->save();
 
       // Verify against the default revision: the canonical row is what
@@ -582,9 +583,7 @@ final class AppverseHubController extends ControllerBase {
     $latest->setNewRevision(TRUE);
     $latest->setRevisionUserId((int) $this->currentUser()->id());
     $latest->setRevisionLogMessage('Re-submitted by ' . $this->currentUser()->getDisplayName());
-    if (method_exists($latest, 'setValidationRequired')) {
-      $latest->setValidationRequired(FALSE);
-    }
+    $latest->setValidationRequired(FALSE);
     // A runtime flag hook_node_update() reads; not a field.
     // @phpstan-ignore-next-line
     $latest->_ood_software_suppress_notifications = TRUE;
@@ -905,23 +904,18 @@ final class AppverseHubController extends ControllerBase {
       ? Url::fromRoute('ood_software.review_page', ['node' => $reviewId])->toString()
       : NULL;
 
-    $stepLabel = '';
-    foreach ($this->repoProgress->steps($latest)['reviewer'] as $step) {
-      if ($step['key'] === 'automated_check') {
-        $stepLabel = (string) $step['label'];
-        break;
-      }
-    }
-
     $status = $latest->hasField('field_review_status') && !$latest->get('field_review_status')->isEmpty()
       ? (string) $latest->get('field_review_status')->value
       : NULL;
+    $inFlight = $this->reviewService->isRunInFlight($latest);
+    $states = $this->repoStates->forRepo($latest);
     $response = new JsonResponse([
-      'in_flight' => $this->reviewService->isRunInFlight($latest),
+      'in_flight' => $inFlight,
       'status' => $status,
       'latest_review' => $reviewId,
       'latest_review_url' => $reviewUrl,
-      'step_label' => $stepLabel,
+      'detail_label' => RepoStates::detailLabel($states, $status, $inFlight),
+      'review_badges' => RepoStates::badges($states, 'review'),
       'review_url' => $reviewUrl,
     ]);
     $response->headers->set('Cache-Control', 'no-store');

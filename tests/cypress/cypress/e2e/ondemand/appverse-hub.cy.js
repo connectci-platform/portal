@@ -252,14 +252,14 @@ describe('Appverse Maintenance Hub', () => {
         // Header icon affordances exist on the first card. (The catalog icon
         // was dropped as redundant — the card title links to the catalog — so
         // github is the header link; resync sits with the lifecycle actions;
-        // the submitted date is shown as text, not an icon.)
+        // the date it was added is shown as text, not an icon.)
         cy.get('.appverse-hub-card').first().within(() => {
           // In the Actions menu, so present in the DOM but not visible until
           // the menu opens (appverse-planning#55).
           cy.get('.appverse-hub-card__cell--actions .bi-arrow-clockwise').should('exist');
           cy.get('.bi-github').should('exist');
-          cy.get('.appverse-hub-card__submitted').should('exist')
-            .invoke('text').should('match', /^\s*Submitted/);
+          cy.get('.appverse-hub-card__added').should('exist')
+            .invoke('text').should('match', /^\s*Added/);
         });
         // Admin owner block: a persona link on the first owner-bearing card,
         // and a mailto on some owner card. The email link is conditional on
@@ -268,7 +268,7 @@ describe('Appverse Maintenance Hub', () => {
         cy.get('.appverse-hub-card').filter(':has(.appverse-hub-card__owner)').first()
           .find('.appverse-hub-card__owner')
           .should('have.attr', 'href').and('match', /^\/community-persona\/\d+$/);
-        cy.get('.appverse-hub-card__cell--owner a[href^="mailto:"]').should('exist');
+        cy.get('.appverse-hub-card__menu a[href^="mailto:"]').should('exist');
       });
     });
 
@@ -375,15 +375,16 @@ describe('Appverse Maintenance Hub', () => {
 
     beforeEach(() => {
       cy.loginUser(ADMIN_EMAIL, ADMIN_PASS);
-      // A live Collection with one draft member app. Sending the app for
-      // review is what puts a forward ready_for_review revision on the
-      // published repo (_ood_software_sync_repo_to_app_review()). The seed
-      // purges same-titled leftovers first, so reruns start clean and no
+      // A live Collection with one live member app. Sending an update of the
+      // app for review is what puts a forward ready_for_review revision on
+      // the published repo (_ood_software_sync_repo_to_app_review()). The app
+      // has to be live: a repo with no live app says Not live (D8-3195). The
+      // seed purges same-titled leftovers first, so reruns start clean and no
       // teardown is needed.
-      seedRepo({ title: TITLE, state: 'published', memberApps: 1, memberAppState: 'draft' }).then((seeded) => { repo = seeded; });
+      seedRepo({ title: TITLE, state: 'published', memberApps: 1, memberAppState: 'published' }).then((seeded) => { repo = seeded; });
     });
 
-    it('shows Published, review pending to the owner and keeps the repo in the catalog', () => {
+    it('shows Live and In review to the owner and keeps the repo in the catalog', () => {
       // The send is made with the entity API, as the seed does: the app edit
       // form needs a complete valid manifest, while the sync hook under test
       // runs on any app save moving it to ready_for_review.
@@ -392,15 +393,16 @@ describe('Appverse Maintenance Hub', () => {
         { timeout: 60000 },
       )).its('stdout').should('contain', 'SENT');
 
-      // Owner's hub: badge reads "Published, review pending".
+      // Owner's hub: the repo is live and its update is in review (D8-3195).
       cy.clearCookies();
       cy.loginUser(CONTRIBUTOR_EMAIL, CONTRIBUTOR_PASS);
       resolveContributorUid().then((uid) => {
         cy.visit(`/user/${uid}/my-appverse`, { failOnStatusCode: false });
       });
       cy.contains('.appverse-hub-card', TITLE, { timeout: 10000 })
-        .find('.appverse-hub-card__cell--status .badge')
-        .should('contain.text', 'Published, review pending');
+        .find('.appverse-hub-card__states')
+        .should('contain.text', 'Live')
+        .and('contain.text', 'In review');
 
       // Still in the public catalog: an anonymous reader gets the repo from
       // its published default revision (the catalog reads the same data).

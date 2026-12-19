@@ -1,3 +1,23 @@
+{% macro tag_list(tags, label) %}
+  {# One vocabulary's tags as text, named, so only statuses look like badges.
+     A tag the catalog does not know still stands out. #}
+  <p class="appverse-hub-card__tags">
+    <span class="appverse-hub-card__tags-label">{{ label }}</span>
+    {{ (tags.resolved_shown ?? tags.resolved)|join(', ') }}
+    {%- if tags.truncated %}, <span title="{{ tags.resolved|slice(tags.resolved_shown|length)|join(', ') }}">{{ '+@count more'|t({'@count': tags.remaining}) }}</span>{% endif %}
+    {{ _self.unresolved_tags(tags.unresolved) }}
+  </p>
+{% endmacro %}
+{% macro unresolved_tags(items) %}
+  {% for item in items %}
+    {% set name = item.declared ?? item %}
+    <span class="appverse-tag appverse-tag--unresolved"
+          title="{{ item.declared is not defined ? 'Not a catalog tag — not applied. Contributor should use an existing tag in appverse.yml.'|t : (item.create_url ? 'Not in the vocabulary yet — click to create this tag.'|t : 'Not in the vocabulary — an admin can add it.'|t) }}">
+      <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+      {% if item.create_url ?? false %}<a href="{{ item.create_url }}">{{ name }}</a>{% else %}{{ name }}{% endif %}
+    </span>
+  {% endfor %}
+{% endmacro %}
 {#
 /**
  * @file
@@ -5,81 +25,103 @@
  *
  * @var hub - structured row data from _ood_software_build_hub_row().
  *
- * Header cluster, left→right:
- *   [status badge] | [pencil — inferred+can_edit] | Submitted <ts>
- *   | [github] | [catalog] | [owner name][email — admin]
- *   | [labelled actions + Actions menu]
+ * Three columns that line up from card to card: what it is, where it stands,
+ * what you can do. A monorepo's apps fold out below them.
  */
 #}
 {# The id is the anchor a card action returns to (see
    _ood_software_hub_action_form()), so the reviewer lands on this card. #}
 {# An in-flight card is patched in place by the review-status poller when the
-   report finishes (D8-2931): the chip is the step label, the link opens the
-   review, and the hidden form is the rerun action. #}
+   report finishes (D8-2931): the Review value and its detail change, the
+   link opens the review, and the hidden form is the rerun action. #}
 {% if hub.review.in_flight %}{{ attach_library('ood_software/review_status') }}{% endif %}
 {% if hub.actions.assign %}{{ attach_library('ood_software/hub_assign') }}{% endif %}
 <article id="appverse-repo-{{ hub.repo_id }}" class="appverse-hub-card state-{{ hub.moderation_state }}"{% if hub.review.in_flight %} data-review-status-url="/appverse/repo/{{ hub.repo_id }}/review-status"{% endif %}>
-  {# Header is a CSS grid with shared column tracks so fields line up across
-     cards: title | submitted | github | owner | status | actions.
-     Status sits in its own column next to the actions so it always lines up.
-     Each cell always renders (even when empty) to preserve column alignment. #}
-  <header class="appverse-hub-card__header">
-    <h3 class="appverse-hub-card__title appverse-hub-card__cell--title">
-      {# Only published repos appear in the catalog, so don't link to it when
-         this repo isn't visible there. #}
-      {% if hub.published %}
-        <a href="{{ hub.catalog_url }}">{{ hub.title }}</a>
-      {% else %}
-        {{ hub.title }}
-      {% endif %}
-    </h3>
-
-    <div class="appverse-hub-card__cell appverse-hub-card__cell--submitted">
-      {% if hub.submitted %}
-        <span class="appverse-hub-card__submitted">{{ 'Submitted'|t }} {{ hub.submitted }}</span>
-      {% endif %}
-    </div>
-
-    {# The card title links to the catalog, so a separate catalog icon would be
-       redundant. GitHub is the only remaining header link here. #}
-    <div class="appverse-hub-card__cell appverse-hub-card__cell--github">
-      {% if hub.github_url %}
-        <a href="{{ hub.github_url }}" class="appverse-hub-card__icon-btn" target="_blank" rel="noopener"
-           title="{{ 'View on GitHub'|t }}" aria-label="{{ 'View @t on GitHub'|t({'@t': hub.title}) }}">
-          <i class="bi bi-github" aria-hidden="true"></i>
-        </a>
-      {% endif %}
-    </div>
-
-    {# Owner name + contact only when the repo is owned by someone else (the
-       row builder sets hub.owner to null when the viewer owns it). On your own
-       apps the owner is you, so it's redundant noise. The grid column track
-       stays (empty) when there's no owner so cards stay aligned. #}
-    <div class="appverse-hub-card__cell appverse-hub-card__cell--owner">
-      {% if hub.owner %}
-        <a href="{{ hub.owner.persona_url }}" class="appverse-hub-card__owner">{{ hub.owner.name }}</a>
-        {% if hub.owner.email %}
-          <a href="mailto:{{ hub.owner.email }}" class="appverse-hub-card__icon-btn"
-             title="{{ 'Email @n'|t({'@n': hub.owner.name}) }}" aria-label="{{ 'Email @n'|t({'@n': hub.owner.name}) }}">
-            <i class="bi bi-envelope" aria-hidden="true"></i>
-          </a>
+  <div class="appverse-hub-card__main">
+    <div class="appverse-hub-card__about">
+      <div class="appverse-hub-card__heading">
+        <h3 class="appverse-hub-card__title">
+          {# Only published repos appear in the catalog, so don't link to it when
+             this repo isn't visible there. #}
+          {% if hub.published %}
+            <a href="{{ hub.catalog_url }}">{{ hub.title }}</a>
+          {% else %}
+            {{ hub.title }}
+          {% endif %}
+        </h3>
+        {% if hub.has_validation_issues %}
+          <span class="badge badge-error badge--hint" title="{{ 'The last sync found problems in appverse.yml or the app files; see the edit page.'|t }}">{{ 'Validation errors'|t }}</span>
         {% endif %}
+      </div>
+      <ul class="appverse-hub-card__meta">
+        {# Only when someone else owns it: on your own apps the owner is you. #}
+        {% if hub.owner %}
+          <li><a href="{{ hub.owner.persona_url }}" class="appverse-hub-card__owner">{{ hub.owner.name }}</a></li>
+        {% endif %}
+        <li class="appverse-hub-card__added" title="{{ 'When it was first added to the Appverse. Submitting it again does not change this.'|t }}">{{ 'Added @date'|t({'@date': hub.added}) }}</li>
+        {% if hub.github_url %}
+          <li><i class="bi bi-github" aria-hidden="true"></i>
+            <a href="{{ hub.github_url }}" target="_blank" rel="noopener" aria-label="{{ 'View @t on GitHub'|t({'@t': hub.title}) }}">{{ 'GitHub'|t }}</a></li>
+        {% endif %}
+      </ul>
+      {# The repo's own tags, then a single app's. A monorepo's apps have theirs
+         in the table below. #}
+      {% if hub.discovery_tags.resolved or hub.discovery_tags.unresolved %}
+        {{ _self.tag_list(hub.discovery_tags, 'Tags:'|t) }}
+      {% endif %}
+      {% if hub.single_app_tags and (hub.single_app_tags.resolved or hub.single_app_tags.unresolved) %}
+        {{ _self.tag_list(hub.single_app_tags, 'Implementation:'|t) }}
       {% endif %}
     </div>
 
-    <div class="appverse-hub-card__cell appverse-hub-card__cell--status">
-      {# Where the repo is in review is the progress line below the header
-         (appverse-planning#31); these badges are what it does not show. #}
-      {% if hub.unpublished_after_publish %}
-        <span class="badge badge-warning badge--hint" title="{{ 'Was published, then unpublished. Only an admin can republish it.'|t }}">{{ hub.is_admin ? 'Unpublished'|t : 'Unpublished — admin must republish'|t }}</span>
-      {% elseif hub.moderation_state == 'archived' or hub.live_update %}
-        <span class="badge badge-{{ hub.status.modifier }} badge--hint" title="{{ hub.status.description }}">{{ hub.status.label }}</span>
+    {# The two states, always named, so nobody has to guess what a word is about
+       (D8-3195): whether the public can find the repo, and where its review
+       stands. A monorepo counts its apps under each value. The full five-step
+       line lives on the review page. Contributors keep their sentence, which
+       says what to do next when it is their turn. #}
+    <div class="appverse-hub-card__progress">
+      <dl class="appverse-hub-card__states">
+        <dt>{{ 'In catalog'|t }}</dt>
+        <dd>
+          <span class="appverse-hub-card__badges">
+            {% for item in hub.catalog %}{% if not loop.first %}<span class="visually-hidden">, </span>{% endif %}<span class="badge badge-{{ item.modifier }}">{{ item.label }}</span>{% endfor %}
+          </span>
+        </dd>
+        <dt>{{ 'Review'|t }}</dt>
+        <dd>
+          <span class="appverse-hub-card__badges"{% if hub.review.in_flight %} data-review-value{% endif %}>
+            {% for item in hub.review_state %}{% if not loop.first %}<span class="visually-hidden">, </span>{% endif %}<span class="badge badge-{{ item.modifier }}">{{ item.label }}</span>{% endfor %}
+          </span>
+          {# The detail is empty for a contributor, and kept while a check runs
+             so the poller has somewhere to write. #}
+          {% if hub.review_note or hub.review_detail or hub.review.in_flight %}
+            <div class="appverse-hub-card__review-note">
+              {%- if hub.review_note %}<span class="appverse-hub-card__round">{{ hub.review_note }}</span>{% endif -%}
+              {%- if hub.review_detail or hub.review.in_flight %}<span class="appverse-hub-card__review-detail"{% if hub.review.in_flight %} data-review-step{% endif %}>{{ hub.review_detail }}</span>{% endif -%}
+            </div>
+          {% endif %}
+        </dd>
+      </dl>
+      {% if hub.catalog_hint %}
+        <p class="appverse-hub-card__progress-sentence">{{ hub.catalog_hint }}</p>
       {% endif %}
-      {% if hub.has_validation_issues %}
-        <span class="badge badge-error badge--hint" title="{{ 'The last sync found problems in appverse.yml or the app files; see the edit page.'|t }}">{{ 'Validation errors'|t }}</span>
+      {% if hub.review.in_flight %}
+        {# Hidden until the run finishes; the link is the review once there is one. #}
+        {% if not hub.review.review_url %}<a href="#" class="appverse-hub-card__action-btn" data-review-link hidden>{{ 'Open review'|t }}</a>{% endif %}
+        <div data-review-run hidden>{{ hub.review.run_review_action_hidden }}</div>
+      {% endif %}
+      {% if hub.progress_sentence %}
+        <p class="appverse-hub-card__progress-sentence">{{ hub.progress_sentence }}</p>
+      {% endif %}
+      {# Who is reviewing, as text, for a viewer who cannot assign. A viewer who
+         can gets the picker under the buttons instead. #}
+      {% if hub.assignee is not null and not hub.actions.assign %}
+        <p class="appverse-hub-card__assignee">
+          <i class="bi bi-person" aria-hidden="true"></i>
+          {{ 'Reviewer:'|t }} <span data-hub-assignee>{{ hub.assignee ?: 'Unassigned'|t }}</span>
+        </p>
       {% endif %}
     </div>
-
     {# Actions. A reviewer can have six of these at once, which never fit the
        column and wrapped onto a second row over the line below. Icons alone
        also did not say what they do: a tooltip can confirm a guess but cannot
@@ -93,11 +135,11 @@
        last behind a separator, away from the benign actions it used to sit
        beside. Bootstrap 4 is global in the ood theme (data-toggle, not
        data-bs-toggle) so this needs no JS of its own. #}
-    <div class="appverse-hub-card__cell appverse-hub-card__cell--actions">
+    <div class="appverse-hub-card__cell--actions">
+      <div class="appverse-hub-card__buttons">
       {# Exactly one action stays inline, and everything else is in the menu.
-         Named actions are much wider than the icons they replace, and the
-         column is 13rem: two of them plus the menu button overflow it and wrap
-         onto the progress line below, which is the problem this replaced.
+         Named actions are much wider than the icons they replace: two of them
+         plus the menu button overflow the column.
 
          Which one is inline is the one thing the card most expects you to do
          next: open the review if there is one, otherwise run the report (a
@@ -125,6 +167,11 @@
                 <i class="bi bi-pencil-square" aria-hidden="true"></i> {{ 'Edit'|t }}
               </a>
             {% endif %}
+            {% if hub.owner.email %}
+              <a class="dropdown-item" href="mailto:{{ hub.owner.email }}">
+                <i class="bi bi-envelope" aria-hidden="true"></i> {{ 'Email @n'|t({'@n': hub.owner.name}) }}
+              </a>
+            {% endif %}
             {% if hub.actions.resync %}{{ hub.actions.resync }}{% endif %}
             {% if hub.actions.withdraw %}{{ hub.actions.withdraw }}{% endif %}
             {% if hub.actions.request_changes %}
@@ -144,6 +191,8 @@
         </div>
       {% endif %}
 
+      </div>
+
       {# The reviewer picker sits under the buttons, with the other actions. It
          already shows who is assigned. #}
       {% if hub.assignee is not null and hub.actions.assign %}
@@ -151,76 +200,7 @@
         <p class="appverse-hub-card__assign-status" data-hub-assign-status role="status" aria-live="polite"></p>
       {% endif %}
     </div>
-  </header>
-
-  {# Where the repo is, in one chip. The full five-step line is a lot to scan
-     down a list, so it lives on the review page and the card carries this
-     (appverse-planning#55). Contributors keep their sentence, which says what
-     to do next when it is their turn. #}
-  <div class="appverse-hub-card__progress">
-    <span class="badge badge-{{ hub.progress_chip.modifier }} appverse-hub-card__progress-chip"{% if hub.review.in_flight %} data-review-step{% endif %}>{{ hub.progress_chip.label }}</span>
-    {% if hub.review.in_flight %}
-      {# Hidden until the run finishes; the link is the review once there is one. #}
-      {% if not hub.review.review_url %}<a href="#" class="appverse-hub-card__action-btn" data-review-link hidden>{{ 'Open review'|t }}</a>{% endif %}
-      <div data-review-run hidden>{{ hub.review.run_review_action_hidden }}</div>
-    {% endif %}
-    {% if hub.progress_sentence %}
-      <p class="appverse-hub-card__progress-sentence">{{ hub.progress_sentence }}</p>
-    {% endif %}
-    {# Who is reviewing, as text, for a viewer who cannot assign. A viewer who
-       can gets the picker in the actions column instead, since choosing a
-       reviewer is an action. #}
-    {% if hub.assignee is not null and not hub.actions.assign %}
-      <p class="appverse-hub-card__assignee">
-        <i class="bi bi-person" aria-hidden="true"></i>
-        {{ 'Reviewer:'|t }} <span data-hub-assignee>{{ hub.assignee ?: 'Unassigned'|t }}</span>
-      </p>
-    {% endif %}
   </div>
-
-  {# Repo-level discovery tags (shared `tags` vocab), on their own full-width
-     row below the header so they wrap freely and don't compete with the
-     header's fixed grid (which would shove the action icons to a second row).
-     Resolved tags are quiet neutral chips; unresolved ones read as warnings. #}
-  {% if hub.discovery_tags.resolved or hub.discovery_tags.unresolved %}
-    <div class="appverse-hub-card__tags" role="list" aria-label="{{ 'Repository tags'|t }}">
-      <span class="appverse-hub-card__tags-label">{{ 'Tags:'|t }}</span>
-      {% for tag in hub.discovery_tags.resolved %}
-        <span class="appverse-tag appverse-tag--resolved" role="listitem">{{ tag }}</span>
-      {% endfor %}
-      {% for tag in hub.discovery_tags.unresolved %}
-        <span class="appverse-tag appverse-tag--unresolved" role="listitem"
-              title="{{ 'Not a catalog tag — not applied. Contributor should use an existing tag in appverse.yml.'|t }}">
-          <i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ tag }}
-        </span>
-      {% endfor %}
-    </div>
-  {% endif %}
-
-  {# Single-app repos have no apps table, so show the one app's implementation
-     tags here on the card. (Monorepos show per-app tags in the apps table
-     below instead; hub.single_app_tags is null for them.) #}
-  {% if hub.single_app_tags and (hub.single_app_tags.resolved or hub.single_app_tags.unresolved) %}
-    <div class="appverse-hub-card__tags" role="list" aria-label="{{ 'Implementation tags'|t }}">
-      <span class="appverse-hub-card__tags-label">{{ 'Implementation:'|t }}</span>
-      {% for tag in hub.single_app_tags.resolved_shown %}
-        <span class="appverse-tag appverse-tag--resolved" role="listitem">{{ tag }}</span>
-      {% endfor %}
-      {% if hub.single_app_tags.truncated %}
-        <span class="appverse-tag appverse-tag--more" role="listitem"
-              title="{{ '@count more tags'|t({'@count': hub.single_app_tags.remaining}) }}">
-          +{{ hub.single_app_tags.remaining }} {{ 'more'|t }}
-        </span>
-      {% endif %}
-      {% for item in hub.single_app_tags.unresolved %}
-        <span class="appverse-tag appverse-tag--unresolved" role="listitem"
-              title="{{ item.create_url ? 'Not in the vocabulary yet — click to create this tag.'|t : 'Not in the vocabulary — an admin can add it.'|t }}">
-          <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
-          {% if item.create_url %}<a href="{{ item.create_url }}">{{ item.declared }}</a>{% else %}{{ item.declared }}{% endif %}
-        </span>
-      {% endfor %}
-    </div>
-  {% endif %}
 
   {# Set for a sent-back repo, and for a live one whose update was sent back or declined. #}
   {% if hub.moderation_comment %}
@@ -243,7 +223,8 @@
             <th>{{ 'Subpath'|t }}</th>
             <th>{{ 'Software'|t }}</th>
             <th>{{ 'Implementation'|t }}</th>
-            <th>{{ 'Status'|t }}</th>
+            <th>{{ 'In catalog'|t }}</th>
+            <th>{{ 'Review'|t }}</th>
           </tr>
         </thead>
         <tbody>
@@ -261,34 +242,16 @@
               <td><code>{{ app.subpath ?: '.' }}</code></td>
               <td>{{ app.software ?: '—' }}</td>
               <td class="appverse-hub-apps-table__tags">
-                {# Resolved implementation tags — first N chips, then "+M more". #}
-                {% for tag in app.tags.resolved_shown %}
-                  <span class="appverse-tag appverse-tag--resolved">{{ tag }}</span>
-                {% endfor %}
-                {% if app.tags.truncated %}
-                  <span class="appverse-tag appverse-tag--more"
-                        title="{{ '@count more tags'|t({'@count': app.tags.remaining}) }}">
-                    +{{ app.tags.remaining }} {{ 'more'|t }}
-                  </span>
-                {% endif %}
-                {# Unresolved tags — always shown in full, with a create-term link. #}
-                {% for item in app.tags.unresolved %}
-                  {% if item.create_url %}
-                    <a href="{{ item.create_url }}"
-                       class="appverse-tag appverse-tag--unresolved"
-                       title="{{ 'Not in the vocabulary yet — click to create this tag.'|t }}">
-                      <i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ item.declared }}
-                    </a>
-                  {% else %}
-                    <span class="appverse-tag appverse-tag--unresolved"
-                          title="{{ 'Not in the vocabulary — an admin can add it.'|t }}">
-                      <i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ item.declared }}
-                    </span>
-                  {% endif %}
-                {% endfor %}
+                {{ app.tags.resolved_shown|join(', ') }}
+                {%- if app.tags.truncated %}, <span title="{{ app.tags.resolved|slice(app.tags.resolved_shown|length)|join(', ') }}">{{ '+@count more'|t({'@count': app.tags.remaining}) }}</span>{% endif %}
+                {{ _self.unresolved_tags(app.tags.unresolved) }}
               </td>
               <td>
-                <span class="badge badge-{{ app.status.modifier }}{{ app.status.description ? ' badge--hint' }}" {% if app.status.description %}title="{{ app.status.description }}"{% endif %}>{{ app.status.label }}</span>
+                <span class="badge badge-{{ app.catalog.modifier }}">{{ app.catalog.label }}</span>
+                {% if app.catalog_hint %}<span class="appverse-hub-apps-table__hint">{{ app.catalog_hint }}</span>{% endif %}
+              </td>
+              <td>
+                <span class="badge badge-{{ app.review_state.modifier }}">{{ app.review_state.label }}</span>
                 {% if app.edit_url %}
                   <a href="{{ app.edit_url }}" class="appverse-hub-card__icon-btn"
                      title="{{ 'Edit'|t }}" aria-label="{{ 'Edit @t'|t({'@t': app.title}) }}">
