@@ -278,9 +278,18 @@ class ReviewWorklistPageTest extends KernelTestBase {
 
   /**
    * Pushes a request for the review page.
+   *
+   * @param \Drupal\node\NodeInterface $review
+   *   The review.
+   * @param string $method
+   *   The HTTP method.
+   * @param string $query
+   *   The query string.
+   * @param array<string, mixed> $input
+   *   The posted input.
    */
-  protected function pushRequest(NodeInterface $review, string $method = 'GET', string $query = ''): void {
-    $request = Request::create('/appverse/review/' . $review->id() . ($query !== '' ? '?' . $query : ''), $method);
+  protected function pushRequest(NodeInterface $review, string $method = 'GET', string $query = '', array $input = []): void {
+    $request = Request::create('/appverse/review/' . $review->id() . ($query !== '' ? '?' . $query : ''), $method, $input);
     $request->setSession($this->session());
     $this->container->get('request_stack')->push($request);
   }
@@ -999,7 +1008,8 @@ class ReviewWorklistPageTest extends KernelTestBase {
     // With everything done, the preview says so and still cannot send.
     Paragraph::load($pid)->set('field_rvv_duplicate', 'none')->save();
     $html = $this->decisionPage($review, 'preview=1');
-    $this->assertStringContainsString('Nothing is missing.', $html);
+    $this->assertStringContainsString('This is a preview, and nothing has been sent.', $html);
+    $this->assertStringContainsString('When you send this', $html);
     $this->assertStringNotContainsString('type="submit"', $html);
     $this->assertStringContainsString('type="submit"', (string) $this->decisionPage($review));
   }
@@ -1059,6 +1069,252 @@ class ReviewWorklistPageTest extends KernelTestBase {
     finally {
       $this->container->get('request_stack')->pop();
     }
+  }
+
+  /**
+   * The decision is sent only as the confirm page showed it.
+   */
+  public function testConfirmPageSendsOnlyWhatItShowed(): void {
+    $review = $this->makeReview(['root' => []]);
+    Paragraph::load($this->verdictPids($review)[0])->set('field_rvv_conclusion', 'request_changes')->save();
+    $review->set('field_arv_contributor_response', 'First version.')->save();
+    $this->setCurrentUser($this->reviewer);
+    $open = function () use ($review): array {
+      $this->pushRequest($review);
+      $form = $this->container->get('form_builder')->getForm(ReviewDecisionConfirmForm::class, Node::load($review->id()));
+      $this->container->get('request_stack')->pop();
+      return [
+        'form_id' => 'ood_software_review_decision_confirm',
+        'form_build_id' => (string) $form['#build_id'],
+        'form_token' => $this->container->get('csrf_token')->get((string) $form['#token']),
+        'arv_revision' => (string) ($form['arv_revision']['#value'] ?? ''),
+        'op' => (string) $form['actions']['submit']['#value'],
+      ];
+    };
+    $send = function (array $input) use ($review): string {
+      $this->pushRequest($review, 'POST', '', $input);
+      $state = new FormState();
+      $state->clearErrors();
+      $state->addBuildInfo('args', [Node::load($review->id())]);
+      try {
+        $this->container->get('form_builder')->buildForm(ReviewDecisionConfirmForm::class, $state);
+      }
+      catch (EnforcedResponseException $e) {
+        $response = $e->getResponse();
+        return $response instanceof RedirectResponse ? $response->getTargetUrl() : '';
+      }
+      finally {
+        $this->container->get('request_stack')->pop();
+      }
+      return '';
+    };
+
+    $input = $open();
+    // Another reviewer saves while the page is open.
+    Node::load($review->id())->set('field_arv_contributor_response', 'Second version.')->setChangedTime(time() + 5)->save();
+    $this->assertStringEndsWith('/appverse/review/' . $review->id() . '/decision', $send($input));
+    $this->assertNull(ReviewDecisionApplier::sent(Node::load($review->id())), 'Nothing was sent.');
+
+    $send($open());
+    $this->assertNotNull(ReviewDecisionApplier::sent(Node::load($review->id())));
+  }
+
+  /**
+   * A review whose repo-wide README check was not run (D8-2998).
+   *
+   * @return array{0: \Drupal\node\NodeInterface, 1: string, 2: array<int, string>}
+   *   The review, the finding's id and the verdict ids.
+   */
+  protected function uncheckedReadme(string $conclusion = 'accept'): array {
+    $readme = $this->finding('STR-01', 'info', 'not_checked', 'README check not run: no data for the root README.md.', [
+      'field_rvf_aspect' => 'structure',
+      'field_rvf_defect_key' => 'README.md:readme-not-substantive',
+    ]);
+    $icon = $this->finding('QUA-06', 'info', 'not_checked', 'No icon found.', ['field_rvf_aspect' => 'quality']);
+    $review = $this->makeReview(['one' => [$icon], 'two' => []]);
+    $review->set('field_arv_repo_findings', [$readme]);
+    $review->set('field_arv_repo_criteria', json_encode(['license' => 'pass', 'readme_substantive' => 'not_checked']));
+    $review->save();
+    $pids = $this->verdictPids($review);
+    foreach ($pids as $pid) {
+      Paragraph::load($pid)->set('field_rvv_conclusion', $conclusion)->set('field_rvv_duplicate', 'none')->save();
+    }
+    return [$review, (string) $readme->id(), $pids];
+  }
+
+  /**
+   * A required check that was not run blocks accepting until it is settled.
+   */
+  public function testUncheckedGateBlocksAccepting(): void {
+    [$review, $finding] = $this->uncheckedReadme();
+    $html = $this->renderAs($this->reviewer, $review);
+    $this->assertSame(1, substr_count($html, 'name="gate_result[' . $finding . ']" value="pass"'), 'Only the required check takes a result.');
+    $this->assertSame(2, substr_count($html, 'name="gate_result['), 'Passed and Failed, on one row.');
+    $this->assertStringContainsString('href="#finding-' . $finding . '"', $html);
+    $this->assertStringContainsString('Check README substantive yourself', $html);
+    $this->assertSame(1, preg_match('/<input[^>]*name="send_decision"[^>]*>/', $html, $m));
+    $this->assertStringContainsString('disabled', $m[0]);
+    // The page that sends refuses, however it is reached.
+    $this->assertNull($this->decisionPage($review));
+    $this->assertStringContainsString('Check README substantive yourself', implode(' ', array_map('strval', $this->container->get('messenger')->deleteByType('error'))));
+  }
+
+  /**
+   * Sending an app back does not wait for the check.
+   */
+  public function testUncheckedGateAllowsRequestChanges(): void {
+    [$review] = $this->uncheckedReadme('request_changes');
+    $review->set('field_arv_contributor_response', 'Please see the notes.')->save();
+    $this->assertStringNotContainsString('Check README substantive yourself', $this->renderAs($this->reviewer, $review));
+    $this->assertNotNull($this->decisionPage($review));
+  }
+
+  /**
+   * Passed, with a note: the check moves to the passed ones and Accept sends.
+   */
+  public function testReviewerPassesAnUncheckedGate(): void {
+    [$review, $finding] = $this->uncheckedReadme();
+    [, $state] = $this->post($review, $this->keys($review) + [
+      'gate_result' => [$finding => 'pass'],
+      'prose' => [$finding => ''],
+    ], 'save_finding__' . $finding, 'Save', TRUE);
+    $this->assertArrayHasKey('prose][' . $finding, $state->getErrors(), 'A result needs its note.');
+    $this->assertEmpty(Paragraph::load($finding)->get('field_rvf_gate_result')->value);
+
+    [, $state] = $this->post($review, $this->keys($review) + [
+      'gate_result' => [$finding => 'pass'],
+      'prose' => [$finding => 'Covers install and configuration.'],
+    ], 'save_finding__' . $finding, 'Save', TRUE);
+    $this->assertSame([], $state->getErrors());
+    $saved = Paragraph::load($finding);
+    $this->assertSame('pass', $saved->get('field_rvf_gate_result')->value);
+    $this->assertSame('not_checked', $saved->get('field_rvf_result')->value, "The tool's result stays.");
+    $this->assertSame((int) $this->reviewer->id(), (int) $saved->get('field_rvf_override_by')->target_id);
+
+    $html = $this->renderAs($this->reviewer, $review);
+    $this->assertStringNotContainsString('Check README substantive yourself', $html);
+    $this->assertStringContainsString('Repo: 2 of 2 passed', $html);
+    $this->assertStringContainsString('Passed by ' . $this->reviewer->getDisplayName(), $html);
+    $this->assertStringContainsString('name="gate_result[' . $finding . ']"', $html, 'It can still be changed.');
+    $this->assertNotNull($this->decisionPage($review));
+  }
+
+  /**
+   * Failed: a blocking finding for every app, with the note for the contributor.
+   */
+  public function testReviewerFailsAnUncheckedGate(): void {
+    [$review, $finding, $pids] = $this->uncheckedReadme();
+    Paragraph::load($finding)->set('field_rvf_gate_result', 'fail')->set('field_rvf_reviewer_prose', 'Only a title. Add install steps.')->save();
+    $html = $this->renderAs($this->reviewer, $review);
+    foreach ($pids as $pid) {
+      $this->assertSame(1, preg_match('/<select[^>]*name="conclusion\[' . $pid . '\]".*?<\/select>/s', $html, $m));
+      $this->assertStringNotContainsString('value="accept"', $m[0]);
+      $this->assertStringContainsString('value="request_changes"', $m[0]);
+    }
+    $this->assertStringContainsString('Failed by', $html);
+    $this->assertStringNotContainsString('name="override[' . $finding . ']', $html, 'Their own result is changed, not dismissed.');
+    $this->assertNull($this->decisionPage($review));
+
+    // Before the decision the contributor sees the tool's report alone.
+    $this->assertStringNotContainsString('Only a title.', $this->renderAs($this->owner, $review));
+    // After it, the row says whose result it is, beside the tool's wording.
+    $review->set('field_arv_decision_sent_at', 1700000100)->set('field_arv_decision_sent_by', $this->reviewer->id())
+      ->set('field_arv_sent_decisions', json_encode(['apps' => array_fill_keys($pids, 'request_changes'), 'response' => 'Sent.']))->save();
+    $html = $this->renderAs($this->owner, $review);
+    $this->assertStringContainsString('Only a title.', $html);
+    $this->assertStringContainsString('The reviewer checked this and it failed', $html);
+  }
+
+  /**
+   * A warning on one script does not hide another that was never checked.
+   */
+  public function testUncheckedRowBesideAWarningBlocksAccepting(): void {
+    $row = fn (string $result, string $file): Paragraph => $this->finding('STR-06', 'info', $result, 'Syntax of ' . $file, [
+      'field_rvf_aspect' => 'structure',
+      'field_rvf_defect_key' => $file . ':bash-syntax-error',
+    ]);
+    $review = $this->makeReview(['one' => [$row('warn', 'a.sh'), $row('not_checked', 'b.sh'), $row('not_checked', 'c.sh')], 'two' => []]);
+    $pids = $this->verdictPids($review);
+    Paragraph::load($pids[0])->set('field_rvv_criteria', json_encode(['template_syntax' => 'warn']))->save();
+    foreach ($pids as $pid) {
+      Paragraph::load($pid)->set('field_rvv_conclusion', 'accept')->set('field_rvv_duplicate', 'none')->save();
+    }
+    $html = $this->renderAs($this->reviewer, $review);
+    $this->assertStringContainsString('Check Template syntax for b.sh (App one) yourself', $html);
+    $this->assertStringContainsString('Check Template syntax for c.sh (App one) yourself', $html);
+    $this->assertNull($this->decisionPage($review));
+    // It holds up its own app alone.
+    Paragraph::load($pids[0])->set('field_rvv_conclusion', 'request_changes')->save();
+    $review->set('field_arv_contributor_response', 'Please see the notes.')->save();
+    $this->assertNotNull($this->decisionPage($review));
+  }
+
+  /**
+   * A failed check limits the decision whatever note the tool filed it under.
+   */
+  public function testFailedCheckTaggedOtherStillLimitsTheDecision(): void {
+    $metadata = $this->finding('STR-02', 'info', 'not_checked', 'No Appverse metadata declared.', [
+      'field_rvf_aspect' => 'structure',
+      'field_rvf_defect_key' => 'manifest.yml:other:no-appverse-declared-metadata',
+      'field_rvf_gate_result' => 'fail',
+      'field_rvf_reviewer_prose' => 'The role is missing.',
+    ]);
+    $review = $this->makeReview(['one' => [$metadata]]);
+    Paragraph::load($this->verdictPids($review)[0])->set('field_rvv_criteria', json_encode(['metadata' => 'not_checked']))
+      ->set('field_rvv_conclusion', 'accept')->set('field_rvv_duplicate', 'none')->save();
+    $this->assertNull($this->decisionPage($review));
+  }
+
+  /**
+   * A sent decision can be changed to Accept once the check is recorded.
+   */
+  public function testUpdateToAcceptRecordsTheCheck(): void {
+    [$review, $finding, $pids] = $this->uncheckedReadme('request_changes');
+    $sent = ['apps' => array_fill_keys($pids, 'request_changes'), 'response' => 'Sent.'];
+    $review->set('field_arv_decision_sent_at', 1700000100)->set('field_arv_decision_sent_by', $this->reviewer->id())
+      ->set('field_arv_sent_decisions', json_encode($sent))->save();
+
+    $html = $this->renderAs($this->reviewer, $review);
+    $this->assertStringNotContainsString('Needs your result before accepting', $html, 'Nothing is waiting on a sent review.');
+    $this->assertStringNotContainsString('name="gate_result[', $html);
+
+    $html = $this->renderAs($this->reviewer, $review, 'update=1');
+    $this->assertSame(1, substr_count($html, 'name="gate_result['), 'Passed alone: a check that fails keeps the decision as it is.');
+    $this->assertSame(1, substr_count($html, 'name="prose[' . $finding . ']"'));
+    $this->assertStringNotContainsString('name="save_finding__', $html, 'The update saves it.');
+
+    $accept = ['conclusion' => array_fill_keys($pids, 'accept'), 'response' => 'Thanks.'];
+    $this->post($review, $this->keys($review, 'update=1') + $accept, 'op', 'Send updated decision…', FALSE, 'update=1');
+    $this->assertNull($this->decisionPage($review, 'update=1'));
+    $this->assertStringContainsString('Check README substantive yourself', implode(' ', array_map('strval', $this->container->get('messenger')->deleteByType('error'))));
+
+    [, $state] = $this->post($review, $this->keys($review, 'update=1') + $accept + [
+      'gate_result' => [$finding => 'pass'],
+      'prose' => [$finding => ''],
+    ], 'op', 'Send updated decision…', FALSE, 'update=1');
+    $this->assertArrayHasKey('prose][' . $finding, $state->getErrors());
+
+    [, $state] = $this->post($review, $this->keys($review, 'update=1') + $accept + [
+      'gate_result' => [$finding => 'pass'],
+      'prose' => [$finding => 'Covers install and configuration.'],
+    ], 'op', 'Send updated decision…', FALSE, 'update=1');
+    $this->assertSame([], $state->getErrors());
+    $this->assertSame('pass', Paragraph::load($finding)->get('field_rvf_gate_result')->value);
+    $this->assertSame('Covers install and configuration.', Paragraph::load($finding)->get('field_rvf_reviewer_prose')->value);
+    $this->assertNotNull($this->decisionPage($review, 'update=1'));
+  }
+
+  /**
+   * The message names an app as it is written, escaped once.
+   */
+  public function testUncheckedGateMessageEscapesTheNameOnce(): void {
+    [$review, , $pids] = $this->uncheckedReadme();
+    $metadata = $this->finding('STR-02', 'info', 'not_checked', 'Metadata not read.', ['field_rvf_defect_key' => 'manifest.yml:missing-field']);
+    $verdict = Paragraph::load($pids[0]);
+    $verdict->get('field_rvv_app_ref')->entity->set('title', 'R&D')->save();
+    $verdict->set('field_rvv_findings', [$metadata])->save();
+    $html = $this->decisionPage($review, 'preview=1');
+    $this->assertStringContainsString('Check Metadata (R&amp;D) yourself', $html);
   }
 
   /**
@@ -1287,6 +1543,10 @@ class ReviewWorklistPageTest extends KernelTestBase {
     $passed = $this->fold($html, 'fold-repo-passed');
     $evidence = $this->fold($html, 'fold-repo-evidence');
     $this->assertStringContainsString('<summary>Tool evidence</summary>', $evidence);
+    // The only group, so it has no fold of its own, and no rule ids to line up.
+    $this->assertStringContainsString('<summary>Passed checks (Repo: 1 of 2 passed)</summary>', $passed);
+    $this->assertStringNotContainsString('class="arv-passed"', $passed);
+    $this->assertStringNotContainsString('class="rule"', $passed);
     $this->assertStringContainsString('No LICENSE file at the root', $evidence);
     $this->assertStringContainsString('gate-result--fail', $evidence);
     $this->assertStringNotContainsString('No LICENSE file at the root', $passed);

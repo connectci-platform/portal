@@ -37,7 +37,9 @@
    floor), or null for a dismissed row, which only carries its section. #}
 {% macro finding_row(finding, form, can_edit, item, labels) %}
   {% import _self as m %}
-  {% set editable = can_edit and form.save_finding[finding.pid] is defined %}
+  {# While a sent decision is updated, only a required check waiting for a
+     result is: the update saves it, so it has no Save of its own. #}
+  {% set editable = (can_edit and form.save_finding[finding.pid] is defined) or (form['#updating'] and form.gate_result[finding.pid] is defined) %}
   {% set section = item.section ?? finding.section ?? '' %}
   <div class="finding" id="finding-{{ finding.pid }}"{% if section %} data-section="{{ section }}"{% endif %}>
     {# What an AJAX save just did here. The announcement already speaks it,
@@ -57,6 +59,7 @@
           {# The rubric's Reject trigger. Reviewer-only: the contributor gets
              the reviewer's own words, not the tool's suspicion. #}
           {% if can_edit and finding.tag == 'potentially_malicious' %}<span class="finding-malicious">{{ 'Potentially malicious'|t }}</span> {% endif %}
+          {% if finding.gate and not finding.gate.result %}<span class="result-pill result-pill--not-checked">{{ 'Not checked'|t }}</span> {% endif %}
           {{ finding.summary }}
           {% if finding.override and finding.override.edited %} <span class="finding-edited">{{ 'Edited by the reviewer'|t }}</span>{% endif %}
         </div>
@@ -71,6 +74,16 @@
               {{ 'Dismissed by @name · @when'|t({'@name': finding.override.by ?: 'a reviewer'|t, '@when': finding.override.at}) }}
             {% else %}
               {{ 'Reviewer changed the severity from @severity'|t({'@severity': finding.tool_severity|capitalize}) }}
+            {% endif %}
+          </div>
+        {% endif %}
+        {# A required check the tool could not run: whose result it has. #}
+        {% if finding.gate and finding.gate.result %}
+          <div class="override-mark">
+            {% if finding.gate.result == 'pass' %}
+              {{ 'Passed by @name · @when'|t({'@name': finding.gate.by ?: 'a reviewer'|t, '@when': finding.gate.at}) }}
+            {% else %}
+              {{ 'Failed by @name · @when'|t({'@name': finding.gate.by ?: 'a reviewer'|t, '@when': finding.gate.at}) }}
             {% endif %}
           </div>
         {% endif %}
@@ -91,7 +104,7 @@
       </div>
       {% if editable %}
         <div class="frow-actions">
-          <button type="button" class="expand-hint" aria-expanded="false">{{ 'Edit'|t }}</button>
+          <button type="button" class="expand-hint" aria-expanded="false">{{ finding.gate and not finding.gate.result ? 'Record the result'|t : 'Edit'|t }}</button>
           {# Moves the list's add form here, on this row's section. Only the
              script can do that, so it is hidden until the script shows it.
              Not on a dismissed row (no item), which sits in its own fold. #}
@@ -105,14 +118,16 @@
       {# The edit box: the finding's fields, the note to the contributor and
          a Save beside it. Starts closed; Cancel puts the fields back. #}
       <div class="fnote">
-        {% if form.override[finding.pid] is defined %}
+        {% if form.gate_result[finding.pid] is defined %}
+          {{ attribute(form.gate_result, finding.pid) }}
+        {% elseif form.override[finding.pid] is defined %}
           {{ attribute(form.override, finding.pid) }}
         {% elseif form.edit_finding[finding.pid] is defined %}
           {{ attribute(form.edit_finding, finding.pid) }}
         {% endif %}
         {{ attribute(form.prose, finding.pid) }}
         <div class="fnote-actions">
-          {{ attribute(form.save_finding, finding.pid) }}
+          {% if form.save_finding[finding.pid] is defined %}{{ attribute(form.save_finding, finding.pid) }}{% endif %}
           <button type="button" class="btn ghost finding-cancel">{{ 'Cancel'|t }}</button>
           {% if form.delete_finding[finding.pid] is defined %}
             <span class="finding-delete">{{ attribute(form.delete_finding, finding.pid) }}</span>
@@ -128,16 +143,18 @@
 {% macro item_details(item, labels) %}
   <div class="arv-item-details">
     <span>{{ item.section_title }}</span>
-    {%- if item.blocking %}<span class="arv-sep" aria-hidden="true"> · </span><span class="arv-floor" title="{{ item.blocking.reason }}">{{ 'At least @d'|t({'@d': labels[item.blocking.decision] ?? item.blocking.decision}) }}</span>{% endif -%}
+    {%- if item.blocking and not item.blocking.decision %}<span class="arv-sep" aria-hidden="true"> · </span><span class="arv-floor">{{ 'Needs your result before accepting'|t }}</span>
+    {%- elseif item.blocking %}<span class="arv-sep" aria-hidden="true"> · </span><span class="arv-floor" title="{{ item.blocking.reason }}">{{ 'At least @d'|t({'@d': labels[item.blocking.decision] ?? item.blocking.decision}) }}</span>{% endif -%}
   </div>
 {% endmacro %}
 
 {# A check that is not a finding: a gate, a catalog check, or a passed row.
    Its result as a label, then what it is. No controls. #}
-{% macro check_row(row, can_edit) %}
+{% macro check_row(row, can_edit, no_rules) %}
   {% set result = row.result ?? (row.value ?? '')|upper|replace({'_': ' '}) %}
-  <div class="frow">
-    <div class="rule">{{ row.rule ?? '' }}</div>
+  {# No column for rule ids in a group where no row has one. #}
+  <div class="frow{{ no_rules ? ' frow--no-rule' }}">
+    {% if not no_rules %}<div class="rule">{{ row.rule ?? '' }}</div>{% endif %}
     <div>
       <div class="sum">
         <span class="result-pill result-pill--{{ result|lower|replace({' ': '-', '/': ''}) }}">{{ result }}</span>
@@ -490,14 +507,22 @@
           {{ m.section_anchors(list, null) }}
           {% if list.passed is not empty %}
             <details class="checked-rows" id="fold-{{ list.key }}-passed">
-              <summary>{{ 'Passed checks'|t }}</summary>
+              {# A fold per section when there are several; the repo's list
+                 often has one, which then needs no second fold. #}
+              {% set single = list.passed|length == 1 %}
+              <summary>{{ 'Passed checks'|t }}{% if single %} ({{ list.passed|first.line }}){% endif %}</summary>
               {% for entry in list.passed %}
-                <details class="arv-passed">
-                  <summary>{{ entry.line }}</summary>
+                {% if not single %}<details class="arv-passed">
+                  <summary>{{ entry.line }}</summary>{% endif %}
+                  {% set no_rules = entry.rows|filter(r => r.rule ?? '') is empty %}
                   {% for row in entry.rows %}
-                    {{ m.check_row(row, can_edit) }}
+                    {% if row.gate ?? null %}
+                      {{ m.finding_row(row, form, can_edit, null, page.conclusion_labels) }}
+                    {% else %}
+                      {{ m.check_row(row, can_edit, no_rules) }}
+                    {% endif %}
                   {% endfor %}
-                </details>
+                {% if not single %}</details>{% endif %}
               {% endfor %}
             </details>
           {% endif %}
@@ -658,7 +683,7 @@
     </aside>
   </div>
 
-  {{ form|without('page', 'can_edit', 'conclusion', 'level', 'level_note', 'prose', 'maint_level', 'maint_level_note', 'response', 'assessment', 'new_note', 'assignee', 'actions', 'add_finding', 'edit_finding', 'delete_finding', 'override', 'save_finding', 'duplicate') }}
+  {{ form|without('page', 'can_edit', 'conclusion', 'level', 'level_note', 'prose', 'maint_level', 'maint_level_note', 'response', 'assessment', 'new_note', 'assignee', 'actions', 'add_finding', 'edit_finding', 'delete_finding', 'override', 'gate_result', 'save_finding', 'duplicate') }}
 
   {# Which build of the tool and which model wrote this report. It matters
      when a finding looks wrong and someone is working out whether the tool

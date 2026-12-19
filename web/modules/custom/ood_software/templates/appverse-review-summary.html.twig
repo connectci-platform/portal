@@ -68,6 +68,8 @@
                 {# A re-rated finding says so (A1); the reason is a note, which only the owner sees. Dismissed
                    findings are not in the groups, so never shown here. #}
                 {% if finding.override and finding.override.severity %}<div class="override-mark">{{ 'Reviewer changed the severity from @severity'|t({'@severity': finding.tool_severity|capitalize}) }}</div>{% endif %}
+                {# The summary is the tool's, which says the check was not run. #}
+                {% if finding.gate and finding.gate.result == 'fail' %}<div class="override-mark">{{ 'The reviewer checked this and it failed'|t }}</div>{% endif %}
                 {% if owner and finding.prose %}<div class="finding-note">{{ 'Note from the reviewer: @note'|t({'@note': finding.prose}) }}</div>{% endif %}
                 {% if finding.evidence %}<div class="ev">{% for part in finding.evidence_parts %}{% if part.url %}<a href="{{ part.url }}" target="_blank" rel="noopener" title="{{ 'View on GitHub at the reviewed commit'|t }}">{{ part.text }}</a>{% else %}{{ part.text }}{% endif %}{% endfor %}</div>{% endif %}
               </div>
