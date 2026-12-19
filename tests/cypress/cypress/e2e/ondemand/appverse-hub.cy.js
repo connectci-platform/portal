@@ -375,12 +375,13 @@ describe('Appverse Maintenance Hub', () => {
 
     beforeEach(() => {
       cy.loginUser(ADMIN_EMAIL, ADMIN_PASS);
-      // A live Collection with one draft member app. Sending the app for
-      // review is what puts a forward ready_for_review revision on the
-      // published repo (_ood_software_sync_repo_to_app_review()). The seed
-      // purges same-titled leftovers first, so reruns start clean and no
+      // A live Collection with one live member app. Sending an update of the
+      // app for review is what puts a forward ready_for_review revision on
+      // the published repo (_ood_software_sync_repo_to_app_review()). The app
+      // has to be live: a repo with no live app says Not live (D8-3195). The
+      // seed purges same-titled leftovers first, so reruns start clean and no
       // teardown is needed.
-      seedRepo({ title: TITLE, state: 'published', memberApps: 1, memberAppState: 'draft' }).then((seeded) => { repo = seeded; });
+      seedRepo({ title: TITLE, state: 'published', memberApps: 1, memberAppState: 'published' }).then((seeded) => { repo = seeded; });
     });
 
     it('shows Live and In review to the owner and keeps the repo in the catalog', () => {

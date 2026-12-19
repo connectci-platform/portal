@@ -34,7 +34,15 @@ describe('Appverse states on Manage Repos (D8-3195)', () => {
 
   before(() => {
     seedRepo(`${PREFIX} Live`, 'published', 1, 'published').then((r) => { nids.live = r.nid; });
-    seedRepo(`${PREFIX} Mixed`, 'published', 1, 'needs_adjustment').then((r) => { nids.mixed = r.nid; });
+    // Live, with an update of its one live app sent back. The app is seeded
+    // live and then sent back, because a repo with no live app says Not live.
+    seedRepo(`${PREFIX} Mixed`, 'published', 1, 'published').then((r) => {
+      nids.mixed = r.nid;
+      cy.exec(
+        `ddev drush ev "\\$ids = \\Drupal::entityTypeManager()->getStorage('node')->getQuery()->accessCheck(FALSE)->condition('type', 'appverse_app')->condition('field_appverse_repo', ${r.nid})->execute(); \\$a = \\Drupal\\node\\Entity\\Node::load(reset(\\$ids)); \\$a->set('moderation_state', 'needs_adjustment'); \\$a->setNewRevision(TRUE); \\$a->save(); echo 'SENT_BACK';"`,
+        { timeout: 60000 },
+      ).its('stdout').should('contain', 'SENT_BACK');
+    });
     seedRepo(`${PREFIX} Sent Back`, 'needs_adjustment').then((r) => { nids.sentBack = r.nid; });
     seedRepo(`${PREFIX} Waiting`, 'ready_for_review').then((r) => { nids.waiting = r.nid; });
     seedRepo(`${PREFIX} Archived`, 'archived').then((r) => { nids.archived = r.nid; });
