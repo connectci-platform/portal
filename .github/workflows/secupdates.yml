@@ -2,7 +2,11 @@ name: (AM) Security Updates
 on:
   workflow_dispatch:
   schedule:
+    # Drupal security release window.
     - cron:  '20 17,18,19,20,21 * * 3'
+    # Other weekdays, for non-Drupal packages. Set early (6:17 AM EST) because
+    # GitHub often starts scheduled runs hours late.
+    - cron:  '17 11 * * 1,2,4,5'
 permissions:
   actions: read
   contents: write
@@ -19,7 +23,18 @@ jobs:
           composer install
 
       - name: Run robo su
+        id: su
         run: |
           vendor/bin/robo su --no-interaction
         env:
           GITHUB_TOKEN: ${{ secrets.GH_TOKEN_REPO }}
+
+      - name: Notify Slack of security updates
+        if: ${{ !cancelled() && steps.su.outputs.message != '' }}
+        uses: rtCamp/action-slack-notify@v2
+        env:
+          SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK }}
+          SLACK_TITLE: "Security updates found"
+          SLACK_MESSAGE: ${{ steps.su.outputs.message }}
+          SLACK_COLOR: warning
+          SLACK_CHANNEL: cypress-git-notifications
