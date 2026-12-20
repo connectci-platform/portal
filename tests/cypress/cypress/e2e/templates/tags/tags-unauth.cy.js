@@ -17,13 +17,17 @@ describe("Tests for the Tags page with unauthenticated user.  Verify 'Request Ta
 
   it("Unauthenticated user searches for tags (case insensitive)", () => {
     cy.visit('/tags');
-    cy.get('input[name="name"]').type('login'); // Search
-    cy.contains('login');
-    cy.get('input[name="name"]').clear().type('LOGIN');
-    cy.wait(500);
-    cy.contains('login');
-    cy.get('input[name="name"]').clear().type('LOGIN');
-    cy.wait(500);
+    // The exposed form auto-submits after an 800 ms pause in typing, and the
+    // submit reloads the page (no AJAX). Wait for that reload before going on:
+    // a click made while the submit is still pending is lost when the form's
+    // navigation replaces it, leaving the browser on /tags?name=LOGIN.
+    cy.get('input[name="name"]').type('login', { delay: 0 });
+    cy.url().should('include', 'name=login');
+    cy.get('input[name="name"]').should('have.value', 'login');
+    cy.get('.tags-select > a').contains('login');
+    cy.get('input[name="name"]').clear().type('LOGIN', { delay: 0 });
+    cy.url().should('include', 'name=LOGIN');
+    cy.get('input[name="name"]').should('have.value', 'LOGIN');
     cy.get('.tags-select > a').contains('login').click();
     cy.url().should('include', '/tags/login');
     cy.contains('Blog Entries');
