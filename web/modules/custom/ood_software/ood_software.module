@@ -35,6 +35,7 @@ use Drupal\ood_software\Service\AppverseContributors;
 use Drupal\ood_software\Service\DecisionEmail;
 use Drupal\ood_software\Service\ReviewerMatches;
 use Drupal\ood_software\Service\ReviewPageData;
+use Drupal\ood_software\Service\ReviewSaver;
 use League\CommonMark\Environment\Environment;
 use League\CommonMark\Extension\HeadingPermalink\HeadingPermalinkExtension;
 use League\CommonMark\Extension\ExternalLink\ExternalLinkExtension;
@@ -1866,6 +1867,13 @@ function ood_software_content_moderation_state_update(ContentModerationState $st
  */
 function ood_software_node_delete(NodeInterface $node): void {
   _ood_software_mark_appverse_cache_dirty($node);
+  // A deleted review leaves no claim or save history behind (D8-3094).
+  if ($node->bundle() === 'appverse_review') {
+    \Drupal::service('ood_software.review_claim')->deleteForNode((int) $node->id());
+    \Drupal::database()->delete(ReviewSaver::LOG_TABLE)
+      ->condition('nid', (int) $node->id())
+      ->execute();
+  }
 }
 
 /**

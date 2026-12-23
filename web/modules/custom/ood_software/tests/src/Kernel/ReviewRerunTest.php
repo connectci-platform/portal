@@ -68,6 +68,7 @@ class ReviewRerunTest extends KernelTestBase {
     $this->installEntitySchema('content_moderation_state');
     $this->installEntitySchema('path_alias');
     $this->installSchema('node', ['node_access']);
+    $this->installSchema('ood_software', ['ood_software_review_claim', 'ood_software_review_save_log']);
     $this->installSchema('user', ['users_data']);
     $this->installConfig(['system', 'filter', 'user', 'node', 'content_moderation', 'workflows']);
     $names = [
@@ -358,7 +359,12 @@ class ReviewRerunTest extends KernelTestBase {
   }
 
   /**
-   * The cache max-age is bounded by the stale timeout.
+   * The reviewer's page is never cached, which is inside the stale timeout.
+   *
+   * It was bounded by the timeout alone. Since D8-3094 the page also shows who
+   * holds the editing claim, which changes with no save to invalidate a
+   * cached copy, so the reviewer view is not cached at all. rerunState() still
+   * reports the timeout.
    */
   public function testMaxAgeBoundedByStaleTimeout(): void {
     $repo = $this->repoInFlight();
@@ -367,7 +373,7 @@ class ReviewRerunTest extends KernelTestBase {
     $state = $this->pageForm()->rerunState($review, $repo);
     $this->assertEqualsWithDelta(7200 - 600, $state['max_age'], 2);
     $form = $this->buildPage($review);
-    $this->assertEqualsWithDelta(7200 - 600, $form['#cache']['max-age'], 2);
+    $this->assertSame(0, $form['#cache']['max-age']);
   }
 
   /**
