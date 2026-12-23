@@ -107,6 +107,10 @@ When enabled, the module stores the identity provider name in a user field (`fie
 - Reporting and analytics
 - Conditional access based on institution
 
+## Reserved usernames
+
+Usernames ending in `@access-ci.org` are reserved for ACCESS accounts, because the first CILogon login links to an existing account by username. The user and registration forms reject them for anyone without the `administer users` permission (see `openid_connect_cilogon_client_is_reserved_username()`). Logins and imports are not affected.
+
 ## Troubleshooting
 
 ### Users can't log in after migration

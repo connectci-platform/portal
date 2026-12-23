@@ -4,6 +4,7 @@ namespace Drupal\campuschampions\Plugin\WebformHandler;
 
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Language\LanguageManagerInterface;
 use Drupal\Core\Logger\LoggerChannelFactoryInterface;
 use Drupal\Core\Mail\MailManagerInterface;
@@ -97,6 +98,42 @@ class CreateUserHandler extends WebformHandlerBase {
   /**
    * {@inheritdoc}
    */
+  public function validateForm(array &$form, FormStateInterface $form_state, WebformSubmissionInterface $webform_submission) {
+    // Usernames ending in @access-ci.org are ACCESS IDs. The first CILogon
+    // login links to an account by username, so nobody may register one here
+    // unless an account already holds it (a logged-in ACCESS user, or staff
+    // editing that user's submission): no account is created for those.
+    $username = $form_state->getValue('username');
+    if (!is_string($username) || $username === '' || !$this->isReservedUsername($username)) {
+      return;
+    }
+    if (!$this->usernameExists($username)) {
+      $form_state->setErrorByName('username', $this->t('Usernames ending in @access-ci.org are reserved for ACCESS accounts. To use your ACCESS ID, log in with ACCESS instead.'));
+    }
+  }
+
+  /**
+   * Whether a username is reserved for ACCESS IDs.
+   */
+  protected function isReservedUsername(string $username): bool {
+    return openid_connect_cilogon_client_is_reserved_username($username);
+  }
+
+  /**
+   * Whether a user account with this username exists.
+   */
+  protected function usernameExists(string $username): bool {
+    $ids = $this->entityTypeManager->getStorage('user')->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('name', $username)
+      ->range(0, 1)
+      ->execute();
+    return !empty($ids);
+  }
+
+  /**
+   * {@inheritdoc}
+   */
   public function preSave(WebformSubmissionInterface $webformSubmission, $update = TRUE) {
     $data = $webformSubmission->getData();
 
@@ -114,6 +151,15 @@ class CreateUserHandler extends WebformHandlerBase {
       ->condition('name', $data['username'] ?? ''));
     $ids = $query->execute();
     if (empty($ids)) {
+      // Backstop for saves that bypass form validation (e.g. admin edits,
+      // programmatic saves): never create an account named like an ACCESS ID.
+      $username = $data['username'] ?? NULL;
+      if (is_string($username) && $this->isReservedUsername($username)) {
+        $this->loggerFactory->get('campuschampions')->warning('Refused to create an account for submission @sid: the username is reserved for ACCESS IDs.', [
+          '@sid' => $webformSubmission->id() ?? 'new',
+        ]);
+        return;
+      }
       $user = $this->createUser($data);
       $webformSubmission->convert($user);
       $this->emailAccountNotification($user, $data['user_email']);
