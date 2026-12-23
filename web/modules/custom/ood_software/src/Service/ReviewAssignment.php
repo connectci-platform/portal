@@ -22,7 +22,8 @@ use Drupal\user\UserInterface;
  *
  * A review is worked by anyone with the "administer appverse content"
  * permission, or by the repo's assigned reviewer (canReview()). Only users
- * with the permission can change the assignee (canAssign()).
+ * with the permission can change the assignee (canAssign()), except that the
+ * assignee can turn the review down (TurnDownReviewForm, D8-3196).
  */
 final class ReviewAssignment {
 
@@ -112,13 +113,35 @@ final class ReviewAssignment {
 
   /**
    * Whether a user can be the repo's reviewer: active, and not its owner.
+   *
+   * Someone without the permission cannot open Manage Repos, so they can be
+   * assigned only once the repo has a review to open (D8-3196).
    */
   public function canBeAssigned(int $uid, NodeInterface $repo): bool {
     if ($uid <= 0 || $uid === (int) $repo->getOwnerId()) {
       return FALSE;
     }
     $user = $this->entityTypeManager->getStorage('user')->load($uid);
-    return $user instanceof UserInterface && $user->isActive() && !$user->isAnonymous();
+    return $user instanceof UserInterface && $user->isActive() && !$user->isAnonymous()
+      && ($user->hasPermission(self::PERMISSION) || $this->hasReview($repo));
+  }
+
+  /**
+   * Whether the repo has a review, whoever may view it.
+   *
+   * A review exists once a run's results are imported.
+   */
+  public function hasReview(NodeInterface $repo): bool {
+    // A site without the review type has no reviews to find.
+    if ($this->entityTypeManager->getStorage('field_storage_config')->load('node.field_arv_repo') === NULL) {
+      return FALSE;
+    }
+    return (bool) $this->entityTypeManager->getStorage('node')->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('type', 'appverse_review')
+      ->condition('field_arv_repo', $repo->id())
+      ->range(0, 1)
+      ->execute();
   }
 
   /**
@@ -143,8 +166,22 @@ final class ReviewAssignment {
     foreach ($storage->loadMultiple($uids) as $user) {
       $names[(int) $user->id()] = $user->getDisplayName();
     }
-    // Two reviewers can share a display name; the user id tells them apart
-    // (the account name can be an email address).
+    return $this->reviewersCache = self::listNames($names);
+  }
+
+  /**
+   * Names for a list of people to pick from, sorted.
+   *
+   * Two people can share a display name; the user id tells them apart (the
+   * account name can be an email address).
+   *
+   * @param array<int, string> $names
+   *   Display names by user id.
+   *
+   * @return array<int, string>
+   *   The names to show, by user id.
+   */
+  public static function listNames(array $names): array {
     $counts = array_count_values($names);
     foreach ($names as $uid => $name) {
       if ($counts[$name] > 1) {
@@ -152,7 +189,7 @@ final class ReviewAssignment {
       }
     }
     natcasesort($names);
-    return $this->reviewersCache = $names;
+    return $names;
   }
 
   /**
@@ -187,9 +224,6 @@ final class ReviewAssignment {
       $revisions[] = $storage->loadRevision($latest);
     }
     foreach (array_filter($revisions) as $revision) {
-      if (!$revision instanceof NodeInterface) {
-        continue;
-      }
       $revision->set(self::FIELD, $uid);
       $revision->setSyncing(TRUE);
       $revision->setNewRevision(FALSE);

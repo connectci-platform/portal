@@ -7,8 +7,10 @@ use Drupal\Core\Form\ConfirmFormBase;
 use Drupal\Core\Form\EnforcedResponseException;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Render\Markup;
+use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\Core\Url;
 use Drupal\node\NodeInterface;
+use Drupal\ood_software\Service\GateCheck;
 use Drupal\ood_software\Service\ReviewDecision;
 use Drupal\ood_software\Service\ReviewDecisionApplier;
 use Drupal\ood_software\Service\DuplicateCheck;
@@ -110,6 +112,10 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
     $problems = array_merge(
       ReviewDecision::problems($appDecisions, $response, $names),
       ReviewFloors::problems($appDecisions, ReviewFloors::forReview($node), $names),
+      // A required check the tool could not run is the reviewer's to make
+      // before accepting (D8-2998).
+      array_map(static fn (array $gate): TranslatableMarkup => GateCheck::text($gate['name']),
+        GateCheck::blocking($appDecisions, ReviewFloors::pendingGates(ReviewFloors::gates($node)))),
       // Any Accept is conditional on the duplicate check (A4).
       DuplicateCheck::problems($appDecisions, $duplicates, $names),
     );
@@ -120,7 +126,13 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
       foreach ($problems as $problem) {
         $this->messenger()->addError($problem);
       }
-      throw new EnforcedResponseException(new RedirectResponse($this->getCancelUrl()->toString()));
+      // Back to the page that can put it right: for an update, the one with
+      // the decisions open.
+      $back = $this->getCancelUrl();
+      if ($this->updating) {
+        $back->setOption('query', ['update' => 1]);
+      }
+      throw new EnforcedResponseException(new RedirectResponse($back->toString()));
     }
     // Accepting an app marked a duplicate is the reviewer's call; say so.
     foreach (DuplicateCheck::warnings($appDecisions, $duplicates, $names) as $warning) {
@@ -156,21 +168,28 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
     }
     // What sending moves, one line per thing that moves. An update says where
     // each ends up from where it is now; a send says what the decision causes.
-    // Both were a run-together paragraph of "Catalog: ... Review: ..." clauses
-    // on the send path (appverse-planning#53).
-    $moves = $this->updating ? $this->updateMoves($node) : $this->sendMoves($node);
+    // Listed rather than run together (appverse-planning#53).
+    $moves = $this->updating ? $this->updateMoves($node) : array_map('strval', $this->consequences($node));
     if ($moves !== []) {
       $form['moves'] = [
         '#theme' => 'item_list',
         '#items' => $moves,
         '#weight' => -15,
       ];
+      if (!$this->updating) {
+        $form['moves']['#title'] = $this->t('When you send this');
+      }
     }
     $form = parent::buildForm($form, $form_state);
+    // The review as this page shows it (validateForm()).
+    $form['arv_revision'] = [
+      '#type' => 'hidden',
+      '#default_value' => ReviewPageForm::pageToken($node),
+    ];
     if ($this->previewing) {
       unset($form['actions']['submit']);
       $form['missing'] = $problems === []
-        ? ['#markup' => '<p>' . $this->t('Nothing is missing. Send it from the review when you are ready.') . '</p>']
+        ? ['#markup' => '<p>' . $this->t('This is a preview, and nothing has been sent. The decision is ready: go back to the review to send it.') . '</p>']
         : [
           '#theme' => 'item_list',
           '#title' => $this->t('Before you can send:'),
@@ -179,10 +198,8 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
         ];
       $form['missing']['#weight'] = -30;
     }
-    // What sending causes reads before the email, not after it. On a send the
-    // moves are listed first (-15) and this closing sentence follows them; on
-    // an update the description introduces the list, so it leads.
-    $form['description']['#weight'] = $this->updating ? -20 : -14;
+    // An update's description introduces the list of moves, so it leads.
+    $form['description']['#weight'] = -20;
     if (isset($form['actions']['submit'])) {
       $form['actions']['submit']['#attributes']['class'] = ['btn', 'primary'];
     }
@@ -234,19 +251,6 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
   }
 
   /**
-   * What sending moves, one line each: the catalog, the review, and anything
-   * a mixed decision leaves out. The sentence about what the contributor can
-   * do is not a move, so it stays in the description under them.
-   *
-   * @return array<int, string>
-   */
-  protected function sendMoves(NodeInterface $review): array {
-    $sentences = $this->consequences($review);
-    array_pop($sentences);
-    return array_map('strval', $sentences);
-  }
-
-  /**
    * @return array<int, \Drupal\Core\StringTranslation\TranslatableMarkup>
    */
   protected function consequences(NodeInterface $review): array {
@@ -262,9 +266,8 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
     if ($this->updating) {
       return $this->t('This replaces the decision sent earlier, which stays on record, and moves the repo and the review to match.');
     }
-    // The moves are listed above; this is the one sentence that is not one.
-    $sentences = $this->consequences($this->review);
-    return end($sentences) ?: '';
+    // The list of what sending does says it all.
+    return new TranslatableMarkup('');
   }
 
   public function getConfirmText() {
@@ -281,6 +284,23 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
 
   public function getCancelUrl() {
     return Url::fromRoute('ood_software.review_page', ['node' => $this->review->id()]);
+  }
+
+  /**
+   * {@inheritdoc}
+   *
+   * Sends only what this page showed: if the review was saved since, the page
+   * loads again with the new decision and email, and nothing is sent.
+   *
+   * @param array<string, mixed> $form
+   */
+  public function validateForm(array &$form, FormStateInterface $form_state): void {
+    if ($this->previewing || $form_state->getValue('arv_revision') === ReviewPageForm::pageToken($this->review)) {
+      return;
+    }
+    $this->messenger()->addWarning($this->t('Nothing was sent: the review changed after you opened this page. Check the email below, then send it.'));
+    $url = Url::fromRoute('ood_software.review_decision', ['node' => $this->review->id()], $this->updating ? ['query' => ['update' => 1]] : []);
+    throw new EnforcedResponseException(new RedirectResponse($url->toString()));
   }
 
   /**

@@ -125,12 +125,12 @@ describe('Appverse live report status', () => {
       cy.get('@card').find('[data-review-run]').should('not.be.visible');
       cy.get('@card').find('[data-review-link]')
         .should('have.attr', 'href').and('match', new RegExp(`/appverse/review/${reviewNid}$`));
-      cy.get('@card').find('[data-review-step]').invoke('text').should('not.contain', 'Ready');
+      cy.get('@card').find('[data-review-step]').invoke('text').should('not.contain', 'waiting for a reviewer');
 
       cy.window().then((win) => { win.__noReload = true; });
       landReview(repoNid, 'complete').then((newNid) => {
         cy.tick(30000);
-        cy.get('@card').find('[data-review-step]').should('contain.text', 'Ready');
+        cy.get('@card').find('[data-review-step]').should('contain.text', 'waiting for a reviewer');
         cy.get('@card').find('[data-review-run]').should('be.visible');
         cy.get('@card').find('[data-review-link]').should('be.visible')
           .and('have.attr', 'href').and('match', new RegExp(`/appverse/review/${newNid}$`));
@@ -146,12 +146,12 @@ describe('Appverse live report status', () => {
       cy.visit('/appverse/manage-repos?title=Review+Nav+First+Run&moderation_state=All');
       cy.get(`#appverse-repo-${seeded.nid}`).as('card');
       cy.get('@card').find('[data-review-link]').should('not.be.visible');
-      cy.get('@card').find('[data-review-step]').invoke('text').should('not.contain', 'Ready');
+      cy.get('@card').find('[data-review-step]').invoke('text').should('not.contain', 'waiting for a reviewer');
 
       cy.window().then((win) => { win.__noReload = true; });
       landReview(seeded.nid, 'complete').then((newNid) => {
         cy.tick(30000);
-        cy.get('@card').find('[data-review-step]').should('contain.text', 'Ready');
+        cy.get('@card').find('[data-review-step]').should('contain.text', 'waiting for a reviewer');
         cy.get('@card').find('[data-review-link]').should('be.visible')
           .and('have.attr', 'href').and('match', new RegExp(`/appverse/review/${newNid}$`));
         cy.get('@card').find('[data-review-run]').should('be.visible');
@@ -193,13 +193,13 @@ describe('Appverse hub filters and review header', () => {
   it('shows every state chip for All and keeps them on Apply (D8-2930)', () => {
     cy.visit('/appverse/manage-repos?moderation_state=All');
     cy.get('#edit-moderation-state').find('option').then((options) => {
-      const states = [...options].filter((o) => o.value.startsWith('appverse_editorial-')).length;
+      const states = [...options].filter((o) => o.value !== 'needs_attention').length;
       expect(states).to.be.greaterThan(1);
       cy.get('#edit-moderation-state').find('option:selected').should('have.length', states);
       cy.get('.views-exposed-form .choices__list--multiple .choices__item').filter(':visible').should('have.length.at.least', states);
       cy.get('.views-exposed-form input[type=submit]').first().click();
       cy.url().then((url) => {
-        const count = (url.match(/moderation_state(%5B%5D|\[\])=appverse_editorial-/g) || []).length;
+        const count = (url.match(/moderation_state(%5B%5D|\[\])=(?!needs_attention)[a-z_]+/g) || []).length;
         expect(count).to.equal(states);
         expect(url).not.to.contain('needs_attention');
       });
@@ -252,7 +252,7 @@ describe('Appverse hub filters and review header', () => {
         cy.get(`#appverse-repo-${nids[state]}`).should('exist');
       });
       cy.get('#edit-moderation-state').find('option').then((options) => {
-        const stateOptions = [...options].filter((o) => o.value.startsWith('appverse_editorial-'));
+        const stateOptions = [...options].filter((o) => o.value !== 'needs_attention');
         expect(stateOptions.length).to.be.greaterThan(1);
         stateOptions.forEach((o) => {
           cy.get('#edit-moderation-state').find(`option[value="${o.value}"]`).should('be.selected');

@@ -1,0 +1,14 @@
+uuid: dbec674d-e797-48c6-81fa-395523c6f6a2
+langcode: en
+status: true
+dependencies:
+  config:
+    - domain.record.openondemand_cyberinfrastructure_org
+  module:
+    - domain_access
+id: domain_access_remove_editor_action_openondemand_cyberinfrastructure_org
+label: 'Remove editors from the Open OnDemand domain'
+type: user
+plugin: domain_access_remove_editor_action
+configuration:
+  domain_id: openondemand_cyberinfrastructure_org

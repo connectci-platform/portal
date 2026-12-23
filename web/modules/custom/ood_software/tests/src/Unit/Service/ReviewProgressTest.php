@@ -181,6 +181,41 @@ class ReviewProgressTest extends UnitTestCase {
   }
 
   /**
+   * The hub card's sentence, from the two states it shows (D8-3195).
+   *
+   * @covers ::sentenceFor
+   * @dataProvider sentences
+   */
+  public function testSentenceFor(string $review, string $catalog, bool $precheck, bool $publish, bool $draft, string $expected): void {
+    $this->assertSame($expected, P::sentenceFor($review, $catalog, $precheck, $publish, $draft));
+  }
+
+  /**
+   * Review, In catalog, check ready, ready to publish, draft, sentence.
+   *
+   * @return array<int, array{string, string, bool, bool, bool, string}>
+   *   The cases.
+   */
+  public static function sentences(): array {
+    return [
+      ['not_submitted', 'not_live', FALSE, FALSE, TRUE, 'Not submitted yet.'],
+      ['in_review', 'not_live', FALSE, FALSE, FALSE, 'In review. A reviewer will respond by email.'],
+      ['in_review', 'not_live', TRUE, FALSE, FALSE, 'In review. The automated check is ready to read, and a reviewer will respond by email.'],
+      ['in_review', 'live', FALSE, FALSE, FALSE, 'Live, and your update is in review. A reviewer will respond by email.'],
+      ['in_review', 'live', TRUE, FALSE, FALSE, 'Live, and your update is in review. The automated check is ready to read, and a reviewer will respond by email.'],
+      ['changes_requested', 'live', FALSE, FALSE, FALSE, 'Changes requested. Read the review, fix the repo on GitHub, then click Re-submit. Questions? Reply to the review email.'],
+      ['changes_requested', 'not_live', FALSE, TRUE, FALSE, 'Changes requested. Read the review, fix the repo on GitHub, then click Re-submit. Questions? Reply to the review email.'],
+      ['changes_requested', 'not_live', FALSE, FALSE, TRUE, 'Changes requested. Read the review, fix the repo on GitHub, then click Send for review. Questions? Reply to the review email.'],
+      ['declined', 'not_live', FALSE, FALSE, FALSE, 'Declined. The review says why.'],
+      ['accepted', 'not_live', FALSE, TRUE, FALSE, 'Accepted. A reviewer will publish it.'],
+      ['accepted', 'live', FALSE, FALSE, FALSE, 'Live in the Appverse catalog.'],
+      ['not_reviewed', 'live', FALSE, FALSE, FALSE, 'Live in the Appverse catalog.'],
+      ['accepted', 'not_live', FALSE, FALSE, TRUE, 'Accepted, but not in the catalog now.'],
+      ['not_reviewed', 'archived', FALSE, FALSE, FALSE, ''],
+    ];
+  }
+
+  /**
    * Once the automated check has landed, the in-review sentence says so.
    *
    * @covers ::contributorSentence

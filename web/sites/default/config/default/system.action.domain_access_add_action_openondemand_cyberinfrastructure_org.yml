@@ -1,0 +1,14 @@
+uuid: b34b4ea1-4b1c-4505-a319-c421a12e260d
+langcode: en
+status: true
+dependencies:
+  config:
+    - domain.record.openondemand_cyberinfrastructure_org
+  module:
+    - domain_access
+id: domain_access_add_action_openondemand_cyberinfrastructure_org
+label: 'Add selected content to the Open OnDemand domain'
+type: node
+plugin: domain_access_add_action
+configuration:
+  domain_id: openondemand_cyberinfrastructure_org

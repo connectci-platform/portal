@@ -34,8 +34,10 @@ use Drupal\ood_software\Service\DuplicateCheck;
 use Drupal\ood_software\Service\FindingOverride;
 use Drupal\ood_software\Service\RepoMemberApps;
 use Drupal\ood_software\Service\RepoProgress;
+use Drupal\ood_software\Service\RepoStates;
 use Drupal\ood_software\Service\ReviewAssignment;
 use Drupal\ood_software\Service\ReviewClaim;
+use Drupal\ood_software\Service\ReviewerMatches;
 use Drupal\ood_software\Service\ReviewDecision;
 use Drupal\ood_software\Service\ReviewDecisionApplier;
 use Drupal\ood_software\Service\ReviewSaver;
@@ -52,6 +54,7 @@ use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Drupal\ood_software\Service\AppverseReviewService;
+use Drupal\ood_software\Service\GateCheck;
 use Drupal\ood_software\Service\SendChecklist;
 use Drupal\user\UserInterface;
 use Drupal\Component\Render\MarkupInterface;
@@ -136,6 +139,13 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
   protected bool $toolOnly = FALSE;
 
   /**
+   * The required checks the tool could not run, by finding id (D8-2998).
+   *
+   * @var array<string, array{pid: string, gate: string, target: string, name: string, apps: array<int, string>, result: ?string}>
+   */
+  protected array $gates = [];
+
+  /**
    * The view a viewer gets.
    *
    * Reviewers get the editable page, or the public summary when they ask for
@@ -158,6 +168,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     protected DateFormatterInterface $dateFormatter,
     protected RepoProgress $repoProgress,
     protected ReviewAssignment $reviewAssignment,
+    protected ReviewerMatches $reviewerMatches,
     protected AppverseReviewService $reviews,
     protected ClassResolverInterface $classResolver,
     protected ReviewDecisionApplier $applier,
@@ -167,6 +178,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     protected ReviewClaim $claim,
     protected UrlGeneratorInterface $urlGenerator,
     protected CsrfTokenGenerator $csrfToken,
+    protected RepoStates $repoStates,
   ) {}
 
   public static function create(ContainerInterface $container): self {
@@ -177,6 +189,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       $container->get('date.formatter'),
       $container->get('ood_software.repo_progress'),
       $container->get('ood_software.review_assignment'),
+      $container->get('ood_software.reviewer_matches'),
       $container->get('ood_software.review_dispatcher'),
       $container->get('class_resolver'),
       $container->get('ood_software.review_decision_applier'),
@@ -186,6 +199,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       $container->get('ood_software.review_claim'),
       $container->get('url_generator'),
       $container->get('csrf_token'),
+      $container->get('ood_software.repo_states'),
     );
   }
 
@@ -387,6 +401,12 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     elseif ($updating) {
       $this->addDecisionElements($form, $page, $node);
       $this->addDuplicateElements($form, $page);
+      // Every app's blocks have the same keys, so they are not merged.
+      foreach ([$page['repo_blocks'], ...array_column($page['apps'], 'blocks')] as $blocks) {
+        foreach ($blocks as $block) {
+          $this->addGateElements($form, $block);
+        }
+      }
     }
     else {
       $this->addAssessmentElement($form, $page);
@@ -405,7 +425,31 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
         '#title_display' => 'invisible',
         '#placeholder' => $this->t('Unassigned'),
         '#default_value' => $assignee,
+        // Whose skills match the software (D8-3196). The box finds anyone, so
+        // the names go under it rather than limiting what it offers.
+        '#description' => $this->reviewAssignment->canAssign($this->currentUser)
+          ? Markup::create(implode('<br>', $this->reviewerMatches->summary($repo)))
+          : NULL,
+        // Skills, names, roles and tags change without touching the repo.
+        '#cache' => ['tags' => ['flagging_list', 'user_list', 'taxonomy_term_list']],
         '#access' => $this->reviewAssignment->canAssign($this->currentUser),
+      ];
+      // Who that was when the page was built: a save leaves a reviewer alone
+      // whom this page did not change, as they can turn the review down while
+      // it is open (D8-3196).
+      $form['assignee_was'] = [
+        '#type' => 'hidden',
+        '#default_value' => (string) ($assignee?->id() ?? ''),
+        '#access' => $this->reviewAssignment->canAssign($this->currentUser),
+      ];
+      // A reviewer who is not a PM has no such box, so this is their way out.
+      $form['turn_down'] = [
+        '#type' => 'link',
+        '#title' => $this->t('Turn down this review'),
+        '#url' => Url::fromRoute('ood_software.repo_turn_down', ['node' => $repo->id()]),
+        '#access' => !$this->reviewAssignment->canAssign($this->currentUser)
+          && $assignee !== NULL && (int) $assignee->id() === (int) $this->currentUser->id()
+          && !$this->repoStates->isDecided($repo),
       ];
     }
 
@@ -688,9 +732,11 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
         foreach ($block['dismissed'] ?? [] as $finding) {
           $this->addProseElement($form, $finding);
         }
+        $this->addGateElements($form, $block);
       }
     }
     foreach ($page['repo_blocks'] as $block) {
+      $this->addGateElements($form, $block);
       foreach ($block['groups'] as $group) {
         foreach ($group['findings'] as $finding) {
           $this->addProseElement($form, $finding);
@@ -901,6 +947,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
    */
   public function saveUpdate(array &$form, FormStateInterface $form_state): void {
     $values = $form_state->getValues();
+    $findings = $this->node->get('field_arv_repo_findings')->referencedEntities();
     foreach ($this->node->get('field_arv_verdicts')->referencedEntities() as $verdict) {
       $pid = $verdict->id();
       $changed = FALSE;
@@ -918,6 +965,12 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       if ($changed) {
         $verdict->save();
       }
+      $findings = array_merge($findings, $verdict->get('field_rvv_findings')->referencedEntities());
+    }
+    // So does a required check the tool could not run (D8-2998).
+    foreach ($findings as $finding) {
+      $this->saveProse($finding, $values);
+      $this->saveGateResult($finding, $values);
     }
     $this->setText($this->node, 'field_arv_contributor_response', $values['response'] ?? '');
     $note = trim((string) ($values['new_note'] ?? ''));
@@ -1033,7 +1086,8 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     /** @var list<string|null> $decisions */
     $decisions = array_column($apps, 'decision');
     $undecided = $apps === [] || array_diff($decisions, ReviewProgress::DECISIONS) !== [];
-    $missing = SendChecklist::missing($apps, (string) $page['response']);
+    $gates = ReviewFloors::pendingGates(array_values($this->gates));
+    $missing = SendChecklist::missing($apps, (string) $page['response'], $gates);
     $single = [];
     foreach (ReviewProgress::DECISIONS as $d) {
       $single[$d] = (string) ReviewDecision::sendLabel(['x' => $d]);
@@ -1054,6 +1108,8 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       ]),
       'data-checklist' => json_encode([
         'apps' => array_map(static fn (array $app): array => array_intersect_key($app, ['name' => 1, 'backed' => 1, 'kept' => 1]), $apps) ?: new \stdClass(),
+        // All of them: a recorded result can still be changed on the page.
+        'gates' => array_map(static fn (array $gate): array => array_intersect_key($gate, ['pid' => 1, 'target' => 1, 'name' => 1, 'apps' => 1]), array_values($this->gates)),
         'texts' => SendChecklist::texts(),
       ]),
       'aria-describedby' => 'arv-send-reason',
@@ -1143,12 +1199,14 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
           $this->saveProse($finding, $values);
           $this->saveReviewerEdits($finding, $values);
           $changes[] = $this->saveOverride($finding, $values);
+          $changes[] = $this->saveGateResult($finding, $values);
         }
       }
       foreach ($node->get('field_arv_repo_findings')->referencedEntities() as $finding) {
         $this->saveProse($finding, $values);
         $this->saveReviewerEdits($finding, $values);
         $changes[] = $this->saveOverride($finding, $values);
+        $changes[] = $this->saveGateResult($finding, $values);
       }
 
       if (isset($values['maint_level'])) {
@@ -1165,6 +1223,10 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     if ($repo instanceof NodeInterface) {
       $uid = ($values['assignee'] ?? '') !== '' ? (int) $values['assignee'] : NULL;
       $canAssign = $this->reviewAssignment->canAssign($this->currentUser);
+      if ($this->assigneeUntouched($form_state)) {
+        $current = $this->reviewAssignment->assignee($repo);
+        $uid = $current !== NULL ? (int) $current->id() : NULL;
+      }
       // The first save of the review assigns the saver when nobody is
       // assigned (appverse-planning#47); assign() refuses a non-reviewer.
       if ($uid === NULL && ($node->get('moderation_state')->value ?? '') === 'draft' && $this->reviewAssignment->assignee($repo) === NULL) {
@@ -1218,6 +1280,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
         $assignee = $saved instanceof NodeInterface ? $this->reviewAssignment->assignee($saved) : NULL;
         // An entity autocomplete reads "Name (uid)".
         self::setInputValue($form_state, ['assignee'], $assignee ? $assignee->getDisplayName() . ' (' . $assignee->id() . ')' : '');
+        self::setInputValue($form_state, ['assignee_was'], (string) ($assignee?->id() ?? ''));
       }
       self::setInputValue($form_state, ['arv_revision'], self::pageToken($node));
       $form_state->set('arv_announce', $form_state->get('arv_announce') ?? (string) $this->t('Saved.'));
@@ -1262,7 +1325,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
    *   The form with each errored field's message after it.
    */
   public static function showFieldErrors(array $form): array {
-    foreach (['prose', 'override', 'edit_finding', 'add_finding', 'duplicate'] as $key) {
+    foreach (['prose', 'override', 'gate_result', 'edit_finding', 'add_finding', 'duplicate'] as $key) {
       if (isset($form[$key]) && is_array($form[$key])) {
         self::markFieldErrors($form[$key]);
       }
@@ -1434,7 +1497,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     $anywhere = NULL;
     foreach (array_keys($form_state->getErrors()) as $name) {
       $parents = explode('][', (string) $name);
-      $inside = ($pid !== NULL && in_array($parents[0], ['prose', 'override', 'edit_finding'], TRUE) && ($parents[1] ?? NULL) === $pid)
+      $inside = ($pid !== NULL && in_array($parents[0], ['prose', 'override', 'gate_result', 'edit_finding'], TRUE) && ($parents[1] ?? NULL) === $pid)
         || ($list !== NULL && $parents[0] === 'add_finding' && ($parents[1] ?? NULL) === $list);
       $element = $inside ? NestedArray::getValue($form, $parents) : NULL;
       if (is_array($element) && !empty($element['#id'])) {
@@ -1609,6 +1672,15 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     $this->linkRepoUrl = $repo && $repo->hasField('field_repo_url') && !$repo->get('field_repo_url')->isEmpty()
       ? (string) ($repo->get('field_repo_url')->first()->getValue()['uri'] ?? '') : '';
     $this->linkSha = $sha;
+    // Read before any finding is (findingArray()); the tool-only page has the
+    // checks as the tool left them.
+    $this->gates = $this->toolOnly ? [] : array_column(ReviewFloors::gates($node), NULL, 'pid');
+    // On a sent review nothing waits for a result, unless the decision is
+    // being updated.
+    if (ReviewDecisionApplier::sent($node) !== NULL
+      && !($duplicateCheck && $this->getRequest()->query->get('update') && $this->applier->updateBlocker($node) === NULL)) {
+      $this->gates = array_filter($this->gates, static fn (array $gate): bool => $gate['result'] !== NULL);
+    }
 
     $rerun = $this->rerunState($node, $repo);
     $previous = $this->previousReviews($node, $repo);
@@ -1649,7 +1721,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       $app = ReviewPageData::buildApp([
         'app_id' => $verdict->get('field_rvv_app_id')->value ?? 'root',
         'name' => $appRef ? $appRef->label() : ($verdict->get('field_rvv_app_id')->value ?? 'App'),
-        'criteria' => json_decode((string) ($verdict->get('field_rvv_criteria')->value ?? '{}'), TRUE) ?: [],
+        'criteria' => $this->gateCriteria($verdict, 'field_rvv_criteria', [$verdict->get('field_rvv_findings')]),
         'conclusion' => $sent !== NULL ? ($sent['apps'][(string) $verdict->id()] ?? NULL) : ($this->toolOnly ? NULL : $verdict->get('field_rvv_conclusion')->value),
         'levels' => $levels,
         'findings' => $this->findingArrays($verdict->get('field_rvv_findings')->referencedEntities()),
@@ -1729,7 +1801,12 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     }
     $notes = array_reverse($notes);
 
-    $repoGates = ReviewPageData::gatePills(json_decode((string) ($node->get('field_arv_repo_criteria')->value ?? ''), TRUE) ?: []);
+    $repoRows = [$node->get('field_arv_repo_findings')];
+    // An app's findings can carry the repo gates' rows.
+    foreach ($node->get('field_arv_verdicts')->referencedEntities() as $verdict) {
+      $repoRows[] = $verdict->get('field_rvv_findings');
+    }
+    $repoGates = ReviewPageData::gatePills($this->gateCriteria($node, 'field_arv_repo_criteria', $repoRows));
 
     $repoUrl = $repo && $repo->hasField('field_repo_url') && !$repo->get('field_repo_url')->isEmpty() ? (string) ($repo->get('field_repo_url')->first()->getValue()['uri'] ?? '') : '';
     $maintainer = $repo && $repo->hasField('field_repo_maintainer_name') ? (string) ($repo->get('field_repo_maintainer_name')->value ?? '') : '';
@@ -1935,6 +2012,37 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
   }
 
   /**
+   * Stored gate criteria, with the reviewer's results in place (GateCheck).
+   *
+   * @param \Drupal\Core\Entity\FieldableEntityInterface $entity
+   *   The review or verdict.
+   * @param string $field
+   *   Its criteria field.
+   * @param array<int, mixed> $lists
+   *   The finding fields that can carry the gates' rows.
+   *
+   * @return array<string, mixed>
+   *   Gate => value.
+   */
+  protected function gateCriteria(FieldableEntityInterface $entity, string $field, array $lists): array {
+    $criteria = json_decode((string) ($entity->get($field)->value ?? ''), TRUE) ?: [];
+    $rows = [];
+    foreach ($lists as $list) {
+      foreach ($list->referencedEntities() as $p) {
+        if (isset($this->gates[$p->id()])) {
+          $rows[$p->id()] = [
+            'rule' => $p->get('field_rvf_rule')->value,
+            'result' => $p->get('field_rvf_result')->value,
+            'defect_key' => $p->get('field_rvf_defect_key')->value,
+            'gate_result' => $this->gates[$p->id()]['result'],
+          ];
+        }
+      }
+    }
+    return GateCheck::effectiveCriteria($criteria, $rows);
+  }
+
+  /**
    * Finding paragraphs as the arrays ReviewPageData works on.
    *
    * @param \Drupal\paragraphs\ParagraphInterface[] $paragraphs
@@ -1969,7 +2077,15 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       ? ['severity' => NULL, 'dismissed' => FALSE, 'summary' => NULL, 'evidence' => NULL]
       : FindingOverride::stored($p);
     $changedBy = $p->hasField('field_rvf_override_by') ? $p->get('field_rvf_override_by')->entity : NULL;
+    $gate = $this->gates[(string) $p->id()] ?? NULL;
+    $result = GateCheck::effectiveResult($p->hasField('field_rvf_result') ? $p->get('field_rvf_result')->value : NULL, $gate['result'] ?? NULL);
     return [
+      // A required check the tool could not run, which takes the reviewer's
+      // result (GateCheck).
+      'gate' => $gate === NULL ? NULL : $gate + [
+        'by' => $changedBy instanceof UserInterface ? $changedBy->getDisplayName() : '',
+        'at' => $this->formatDate((int) ($p->get('field_rvf_override_at')->value ?? 0), 'medium'),
+      ],
       // Findings seeded before field_rvf_source existed are automated.
       'source' => $isReviewer ? 'reviewer' : 'ai',
       // A reviewer finding stays in the block it was added in (see
@@ -1981,7 +2097,9 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       'rule' => (string) ($p->get('field_rvf_rule')->value ?? ''),
       // The reviewer's severity when they changed it; the tool's is kept for
       // the "changed from" marker (A1, FindingOverride).
-      'severity' => FindingOverride::effectiveSeverity($toolSeverity, $change['severity']),
+      // A check the reviewer failed had no severity of its own: it reads as
+      // any failed gate does.
+      'severity' => ($gate['result'] ?? NULL) === 'fail' ? 'high' : FindingOverride::effectiveSeverity($toolSeverity, $change['severity']),
       'tool_severity' => $toolSeverity,
       'dismissed' => $change['dismissed'],
       'override' => FindingOverride::isChanged($change) ? [
@@ -1997,10 +2115,10 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       ] : NULL,
       // FAIL / WARN / PASS / NOT CHECKED. Rows seeded before the result was
       // stored have none and count as findings, as they always have.
-      'result' => strtoupper(str_replace('_', ' ', (string) ($p->hasField('field_rvf_result') ? ($p->get('field_rvf_result')->value ?? '') : ''))) ?: 'FAIL',
+      'result' => strtoupper(str_replace('_', ' ', $result)) ?: 'FAIL',
       // The result as stored, '' when none was: ReviewFloors tells a stored
       // FAIL from a row seeded before results were (ReviewWorklist).
-      'stored_result' => strtolower((string) ($p->hasField('field_rvf_result') ? ($p->get('field_rvf_result')->value ?? '') : '')),
+      'stored_result' => $result,
       'aspect' => (string) ($p->get('field_rvf_aspect')->value ?? ''),
       'stable_id' => (string) ($p->get('field_rvf_stable_id')->value ?? ''),
       // The reviewer's wording when they edited it, else the tool's.
@@ -2411,6 +2529,16 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       // Cancel without competing with Send decision, the one red button.
       '#attributes' => ['class' => ['btn', 'btn-save-finding']],
     ];
+    if (isset($finding['gate'])) {
+      $form['prose'][$pid]['#description'] = $this->t('Required: what you checked. If it failed, the contributor sees this.');
+      $form['gate_result'][$pid] = [
+        '#type' => 'radios',
+        '#title' => $this->t('Your result'),
+        '#options' => ['pass' => $this->t('Passed'), 'fail' => $this->t('Failed')],
+        '#default_value' => $finding['gate']['result'],
+      ];
+      return;
+    }
     if ($finding['source'] !== 'reviewer') {
       if (!FindingOverride::applies($finding)) {
         return;
@@ -2807,6 +2935,54 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
   }
 
   /**
+   * The controls of a block's required checks that are not findings: those
+   * waiting for a result, and those the reviewer passed.
+   *
+   * @param array<string, mixed> $form
+   *   The form.
+   * @param array<string, mixed> $block
+   *   The block.
+   */
+  protected function addGateElements(array &$form, array $block): void {
+    foreach ($block['checked']['rows'] ?? [] as $row) {
+      if (!isset($row['gate'])) {
+        continue;
+      }
+      if (empty($form['#updating'])) {
+        $this->addProseElement($form, $row);
+      }
+      // Updating a sent decision, only a check in the way of accepting is
+      // asked for, and only Passed helps: the contributor already has the
+      // review, where a failed row would show before the update is sent.
+      elseif ($row['gate']['result'] === NULL) {
+        $this->addProseElement($form, $row);
+        unset($form['save_finding'][$row['pid']], $form['gate_result'][$row['pid']]['#options']['fail']);
+        $form['prose'][$row['pid']]['#description'] = $this->t('Required: what you checked. If the check fails, do not accept the app, and say why in the email.');
+      }
+    }
+  }
+
+  /**
+   * Stores the reviewer's result for a required check that was not run.
+   *
+   * @param array<mixed> $values
+   *
+   * @return string|null
+   *   The revision log line, or NULL when nothing changed.
+   */
+  protected function saveGateResult(ParagraphInterface $finding, array $values): ?string {
+    $result = $values['gate_result'][$finding->id()] ?? NULL;
+    if (!in_array($result, GateCheck::RESULTS, TRUE) || $result === $finding->get('field_rvf_gate_result')->value) {
+      return NULL;
+    }
+    $finding->set('field_rvf_gate_result', $result);
+    $finding->set('field_rvf_override_by', $this->currentUser->id());
+    $finding->set('field_rvf_override_at', $this->time->getRequestTime());
+    $finding->save();
+    return sprintf('recorded %s as %s', $finding->get('field_rvf_rule')->value, $result === 'pass' ? 'passed' : 'failed');
+  }
+
+  /**
    * Stores a reviewer's change to an automated finding.
    *
    * @param array<mixed> $values
@@ -2859,13 +3035,22 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     }
     $repo = $node->get('field_arv_repo')->entity;
     $raw = $form_state->getValue('assignee');
-    if (!$repo instanceof NodeInterface || $raw === NULL || $raw === '') {
+    if (!$repo instanceof NodeInterface || $raw === NULL || $raw === '' || $this->assigneeUntouched($form_state)) {
       return;
     }
     $current = $this->reviewAssignment->assignee($repo);
     if ((int) $raw !== (int) ($current?->id() ?? 0) && !$this->reviewAssignment->canBeAssigned((int) $raw, $repo)) {
       $form_state->setErrorByName('assignee', $this->t('That person cannot be assigned: they must be an active user who does not own this repo.'));
     }
+  }
+
+  /**
+   * Whether the posted reviewer is the one the page was built with.
+   */
+  protected function assigneeUntouched(FormStateInterface $form_state): bool {
+    $was = $form_state->getUserInput()['assignee_was'] ?? NULL;
+    return is_scalar($was) && $form_state->hasValue('assignee')
+      && (int) $was === (int) $form_state->getValue('assignee');
   }
 
   /**
@@ -2990,6 +3175,11 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       $kept = $outcome === 'none' && $outcome === ($stored[$pid] ?? NULL);
       if (!$kept && DuplicateCheck::needsNote($outcome, (string) ($input['note'] ?? ''), $backed[$pid] ?? TRUE)) {
         $form_state->setErrorByName('duplicate][' . $pid . '][note', $this->t('Give the rationale for the duplicate check: which apps you compared, and how this one differs or which one it duplicates.'));
+      }
+    }
+    foreach ($form_state->getValue('gate_result') ?? [] as $pid => $result) {
+      if (GateCheck::needsNote($result, (string) ($form_state->getValue(['prose', $pid]) ?? ''))) {
+        $form_state->setErrorByName('prose][' . $pid, $this->t('Add a note saying what you checked: it is required to record the result.'));
       }
     }
     $overrides = $form_state->getValue('override') ?? [];

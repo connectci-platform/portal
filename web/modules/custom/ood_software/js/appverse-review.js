@@ -294,7 +294,7 @@
       once('arv-send', '.arv-page .arv-send', context).forEach((button) => {
         const form = button.form;
         const labels = JSON.parse(button.dataset.labels || '{}');
-        const { apps = {}, texts = {} } = JSON.parse(button.dataset.checklist || '{}');
+        const { apps = {}, gates = [], texts = {} } = JSON.parse(button.dataset.checklist || '{}');
         const preview = form.querySelector('.arv-preview');
         let shown = null;
         const reason = document.getElementById(button.getAttribute('aria-describedby'));
@@ -344,6 +344,20 @@
           if (distinct.some((d) => d !== 'accept') && (!response || response.value.trim() === '')) {
             add('arv-response', 'response', '');
           }
+          // A check the reviewer has to make, for an app being accepted.
+          gates.forEach((gate) => {
+            const accepting = gate.apps.find((pid) => Array.from(selects).some((s) => s.name === `conclusion[${pid}]`
+              && ['accept', 'accept_with_suggestions'].includes(s.value)));
+            const result = form.querySelector(`input[name="gate_result[${gate.pid}]"]:checked`);
+            const note = form.querySelector(`textarea[name="prose[${gate.pid}]"]`);
+            if (accepting && !(result && note && note.value.trim() !== '')) {
+              add(gate.target, 'gate', gate.name);
+            }
+            // The choice goes once this is saved; until then, say so.
+            else if (accepting && result.value === 'fail') {
+              add(`decision-${accepting}`, 'gate_failed', gate.name);
+            }
+          });
           each((pid, app, decision) => {
             const checked = form.querySelector(`input[name="duplicate[${pid}][outcome]"]:checked`);
             const note = form.querySelector(`textarea[name="duplicate[${pid}][note]"]`);
@@ -395,6 +409,13 @@
         }
         form.querySelectorAll('input[name^="duplicate["]').forEach((r) => r.addEventListener('change', update));
         form.querySelectorAll('textarea[name^="duplicate["]').forEach((n) => n.addEventListener('input', update));
+        gates.forEach(({ pid }) => {
+          form.querySelectorAll(`input[name="gate_result[${pid}]"]`).forEach((r) => r.addEventListener('change', update));
+          const note = form.querySelector(`textarea[name="prose[${pid}]"]`);
+          if (note) {
+            note.addEventListener('input', update);
+          }
+        });
         // An item goes to its field, opening whatever it is folded in.
         if (reason) {
           reason.addEventListener('click', (event) => {
@@ -406,6 +427,10 @@
             event.preventDefault();
             for (let fold = target.closest('details'); fold; fold = fold.parentElement && fold.parentElement.closest('details')) {
               fold.open = true;
+            }
+            const edit = target.querySelector('.expand-hint[aria-expanded="false"]');
+            if (edit) {
+              edit.click();
             }
             const fields = Array.from(target.querySelectorAll('select, textarea, input:not([type="hidden"])')).filter((f) => f.offsetParent !== null);
             // The rationale is what is missing once an outcome is chosen.
@@ -522,6 +547,11 @@
                 el.value = el.defaultValue;
               }
             });
+            // The send checklist reads a required check's result.
+            const result = box.querySelector('input[name^="gate_result["]');
+            if (result) {
+              result.dispatchEvent(new Event('change'));
+            }
             setOpen(false);
             hint.focus();
           });

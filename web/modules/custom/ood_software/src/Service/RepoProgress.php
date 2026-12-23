@@ -4,6 +4,7 @@ namespace Drupal\ood_software\Service;
 
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\node\NodeInterface;
+use Drupal\ood_software\Form\ReviewPublishConfirmForm;
 
 /**
  * A repo's progress line: gathers the stored facts ReviewProgress maps.
@@ -15,10 +16,16 @@ use Drupal\node\NodeInterface;
  */
 final class RepoProgress {
 
-  public function __construct(protected EntityTypeManagerInterface $entityTypeManager) {}
+  public function __construct(
+    protected EntityTypeManagerInterface $entityTypeManager,
+    protected RepoMemberApps $repoMemberApps,
+  ) {}
 
   /**
    * The repo's steps, as ReviewProgress::steps() returns them.
+   *
+   * @return array<string, array<int, array<string, mixed>>>
+   *   The reviewer and contributor steps.
    */
   public function steps(NodeInterface $repo): array {
     return ReviewProgress::steps($this->facts($repo));
@@ -34,17 +41,27 @@ final class RepoProgress {
    * admin re-running the AI report dispatches too but moves nothing. The
    * round is one more than the reviews of earlier rounds that requested
    * changes. A review the contributor withdrew is never the current one.
+   *
+   * @param \Drupal\node\NodeInterface $repo
+   *   The repo.
+   * @param \Drupal\node\NodeInterface[]|null $reviews
+   *   Its reviews, newest first, when the caller has loaded them.
+   *
+   * @return array<string, mixed>
+   *   The facts, with those of stateFacts().
    */
-  public function facts(NodeInterface $repo): array {
-    $storage = $this->entityTypeManager->getStorage('node');
-    $ids = $storage->getQuery()
-      ->accessCheck(FALSE)
-      ->condition('type', 'appverse_review')
-      ->condition('field_arv_repo', $repo->id())
-      ->sort('created', 'DESC')
-      ->sort('nid', 'DESC')
-      ->execute();
-    $reviews = array_values($storage->loadMultiple($ids));
+  public function facts(NodeInterface $repo, ?array $reviews = NULL): array {
+    if ($reviews === NULL) {
+      $storage = $this->entityTypeManager->getStorage('node');
+      $ids = $storage->getQuery()
+        ->accessCheck(FALSE)
+        ->condition('type', 'appverse_review')
+        ->condition('field_arv_repo', $repo->id())
+        ->sort('created', 'DESC')
+        ->sort('nid', 'DESC')
+        ->execute();
+      $reviews = array_values($storage->loadMultiple($ids));
+    }
 
     $dispatchedAt = $repo->hasField('field_review_dispatched_at') ? (int) ($repo->get('field_review_dispatched_at')->value ?? 0) : 0;
     $newest = $reviews[0] ?? NULL;
@@ -92,7 +109,121 @@ final class RepoProgress {
       'decision' => $sent ? $this->decision($current) : NULL,
       'suggestion' => $current?->get('field_arv_recommendation')->value,
       'round' => 1 + $changesRequested,
+    ] + $this->stateFacts($repo, $reviews) + [
+      'review_started' => $current?->get('moderation_state')->value === 'in_review',
     ];
+  }
+
+  /**
+   * The facts behind In catalog and Review (D8-3195).
+   *
+   * Whether something is waiting for a decision comes from the stored states,
+   * never from the automated check: a check that failed, went stale or was a
+   * dry run leaves its status and dates set for good, so a live repo would
+   * read as in review with nothing to review. Re-submitting moves the repo or
+   * its sent-back apps to ready_for_review, which is enough.
+   *
+   * @param \Drupal\node\NodeInterface $repo
+   *   The repo.
+   * @param \Drupal\node\NodeInterface[] $reviews
+   *   Its reviews, newest first.
+   *
+   * @return array{effective_state: string, app_states: array<int, string>, in_round: bool, last_values: array<int, string>, last_value: string|null, sent_back_count: int, ready_to_publish: bool, new_report: bool}
+   *   - effective_state, app_states: the pending state, else the default one;
+   *     app_states is keyed by app nid.
+   *   - in_round: something is waiting for a decision.
+   *   - last_values, last_value: what the last decision says, per app nid and
+   *     for the repo, as Review values.
+   *   - sent_back_count: how many reviews ended in changes requested.
+   *   - ready_to_publish: "Publish app and review" is on offer.
+   *   - new_report: the newest review is undecided.
+   */
+  protected function stateFacts(NodeInterface $repo, array $reviews): array {
+    $state = (string) ($this->repoMemberApps->effectiveState($repo) ?? 'draft');
+    /** @var \Drupal\node\NodeInterface[] $apps */
+    $apps = $this->entityTypeManager->getStorage('node')->loadMultiple($this->repoMemberApps->queryMemberAppIds($repo));
+    $appStates = array_map(fn (NodeInterface $app): string => (string) ($this->repoMemberApps->effectiveState($app) ?? 'draft'), $apps);
+
+    $newest = $reviews[0] ?? NULL;
+    $newReport = $newest !== NULL && !ReleaseWatcher::isDecided($newest);
+    $readyToPublish = $newest !== NULL && ReviewPublishConfirmForm::canPublish($newest);
+
+    // The last decision, from the newest review that has one. A published
+    // review with none recorded is from before they were, and was an accept.
+    $decisions = [];
+    $lastValue = NULL;
+    $sentBack = 0;
+    $found = FALSE;
+    foreach ($reviews as $review) {
+      $sent = ReviewDecisionApplier::sent($review);
+      if ($sent !== NULL) {
+        $value = AppverseStates::overall(array_map(AppverseStates::fromDecision(...), $sent['apps']));
+        $sentBack += $value === AppverseStates::CHANGES_REQUESTED ? 1 : 0;
+        if (!$found) {
+          $decisions = $this->decisionsByApp($repo, $review, $sent['apps']);
+          $lastValue = $value;
+          $found = TRUE;
+        }
+      }
+      elseif (!$found && $review->isPublished()) {
+        $decisions = array_fill_keys(array_keys($apps), 'accept');
+        $lastValue = AppverseStates::ACCEPTED;
+        $found = TRUE;
+      }
+    }
+
+    // An app accepted with suggestions stays in ready_for_review until a
+    // reviewer publishes it, so it is waiting for that, not for a decision.
+    $appWaiting = FALSE;
+    foreach ($appStates as $nid => $appState) {
+      $appWaiting = $appWaiting || ($appState === 'ready_for_review'
+        && !($readyToPublish && ($decisions[$nid] ?? NULL) === 'accept_with_suggestions'));
+    }
+    $inRound = in_array($state, ['ready_for_review', 'published'], TRUE)
+      && ($newReport || $appWaiting || ($state === 'ready_for_review' && !$readyToPublish));
+
+    return [
+      'effective_state' => $state,
+      'app_states' => $appStates,
+      'in_round' => $inRound,
+      'last_values' => array_filter(array_map(AppverseStates::fromDecision(...), $decisions)),
+      'last_value' => $lastValue,
+      'sent_back_count' => $sentBack,
+      'ready_to_publish' => $readyToPublish,
+      'new_report' => $newReport,
+    ];
+  }
+
+  /**
+   * A review's sent decisions by app nid, leaving out apps that are gone.
+   *
+   * @param \Drupal\node\NodeInterface $repo
+   *   The repo.
+   * @param \Drupal\node\NodeInterface $review
+   *   The review.
+   * @param array<string, string> $sent
+   *   Verdict id => decision.
+   *
+   * @return array<int, string>
+   *   App nid => decision.
+   */
+  protected function decisionsByApp(NodeInterface $repo, NodeInterface $review, array $sent): array {
+    $decisions = [];
+    foreach ($review->hasField('field_arv_verdicts') ? $review->get('field_arv_verdicts')->referencedEntities() : [] as $verdict) {
+      $decision = $sent[(string) $verdict->id()] ?? '';
+      if ($decision === '') {
+        continue;
+      }
+      $app = $verdict->hasField('field_rvv_app_ref') ? $verdict->get('field_rvv_app_ref')->entity : NULL;
+      $appId = $verdict->hasField('field_rvv_app_id') ? (string) ($verdict->get('field_rvv_app_id')->value ?? '') : '';
+      if (!$app instanceof NodeInterface && $appId !== '') {
+        $app = $this->repoMemberApps->appFor($repo, $appId);
+      }
+      if ($app instanceof NodeInterface) {
+        $decisions[(int) $app->id()] = $decision;
+      }
+    }
+    return $decisions;
   }
 
   /**

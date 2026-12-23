@@ -605,7 +605,7 @@
 .arv-page .sidebar input[type="text"],
 .arv-page .sidebar select,
 .arv-page .sidebar textarea,
-.arv-page .btn,
+.arv-page .btn.btn, /* Doubled to outrank the theme, which rounds buttons. */
 .arv-page input[type="submit"],
 .arv-page .sidebar-bar {
   border-radius: 0;
@@ -863,6 +863,12 @@
   padding: 8px 14px;
   border-bottom: 1px solid var(--gray-150);
 }
+/* In a fold they line up with the passed checks above. */
+.arv-page .checked-rows > .gate-rows,
+.arv-page .checked-rows > .catalog-checks {
+  padding-left: 0;
+  padding-right: 0;
+}
 .arv-page .gate-rows li {
   display: flex;
   gap: 8px;
@@ -876,10 +882,10 @@
   color: var(--gray-700);
   white-space: nowrap;
 }
+/* The same pill as .result-pill, which the passed checks above it use. */
 .arv-page .gate-result {
   flex: none;
-  min-width: 3.2rem;
-  font-size: .72rem;
+  font-size: .64rem;
   font-weight: 700;
   color: var(--ink);
   text-align: center;
@@ -934,6 +940,9 @@
   grid-template-columns: 70px 1fr auto;
   gap: 10px;
   align-items: start;
+}
+.arv-page .frow--no-rule {
+  grid-template-columns: 1fr auto;
 }
 .arv-page .frow .rule {
   font-family: ui-monospace, "Courier New", monospace;
@@ -1161,6 +1170,11 @@
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 8px;
+}
+/* The theme gives a <button> a bottom margin, and the Confirm beside it
+   stretched to match. */
+.arv-page .duplicate-actions .btn {
+  margin: 0;
 }
 .arv-page .duplicate-line .duplicate-change {
   margin-left: 8px;

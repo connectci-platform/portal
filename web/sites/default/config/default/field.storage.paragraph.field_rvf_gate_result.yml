@@ -1,0 +1,27 @@
+uuid: c8ac4e4d-5e59-4724-8f92-17990caab8f2
+langcode: en
+status: true
+dependencies:
+  module:
+    - options
+    - paragraphs
+id: paragraph.field_rvf_gate_result
+field_name: field_rvf_gate_result
+entity_type: paragraph
+type: list_string
+settings:
+  allowed_values:
+    -
+      value: pass
+      label: Passed
+    -
+      value: fail
+      label: Failed
+  allowed_values_function: ''
+module: options
+locked: false
+cardinality: 1
+translatable: false
+indexes: {  }
+persist_with_no_fields: false
+custom_storage: false

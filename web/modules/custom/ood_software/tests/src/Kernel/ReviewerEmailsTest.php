@@ -285,6 +285,73 @@ class ReviewerEmailsTest extends KernelTestBase {
   }
 
   /**
+   * The assignment email says how to turn the review down (D8-3196).
+   */
+  public function testAssignmentEmailSaysHowToTurnItDown(): void {
+    $repo = $this->makeRepo('ready_for_review');
+    $body = $this->renderedBody('review_assigned', $repo);
+    $this->assertStringContainsString('<a href="/appverse/repo/' . $repo->id() . '/turn-down">', $body);
+    $this->assertStringContainsString('turn it down', $body);
+  }
+
+  /**
+   * Before there is a review, only a PM is sent to the queue (D8-3196).
+   *
+   * Anyone can be assigned, and the queue is closed to everyone else.
+   */
+  public function testAssigneeWithoutAccessIsNotSentToTheQueue(): void {
+    $repo = $this->makeRepo('ready_for_review');
+    foreach (['assigned', 'submitted'] as $case) {
+      foreach ([[$this->bob, TRUE], [$this->developer, FALSE]] as [$user, $isPm]) {
+        $this->container->get('state')->set('system.test_mail_collector', []);
+        if ($case === 'assigned') {
+          $this->notifier()->notifyAssigned($repo, $user);
+        }
+        else {
+          $this->notifier()->notifyTransition($this->makeRepo('ready_for_review', ['field_repo_assigned_reviewer' => $user->id()]), 'draft');
+        }
+        $body = $this->mailBody($case === 'assigned' ? 'review_assigned' : 'ready_for_review');
+        $this->assertSame($isPm, str_contains($body, '/appverse/manage-repos'), "$case $isPm");
+        $this->assertSame(!$isPm, str_contains($body, 'You will get an email when the review is ready to open.'), "$case $isPm");
+      }
+    }
+  }
+
+  /**
+   * No email sends someone who cannot open the queue there (D8-3196).
+   *
+   * A PM who lost the role can still be the reviewer of a repo with no review.
+   */
+  public function testNoEmailSendsSomeoneWithoutAccessToTheQueue(): void {
+    $repo = $this->makeRepo('ready_for_review');
+    foreach (self::REPO_LINK_KEYS as $key) {
+      $message = ['subject' => '', 'body' => [], 'langcode' => 'en'];
+      ood_software_mail($key, $message, ['node' => $repo, 'reason' => 'it broke', 'tag' => 'v2.0', 'can_open_queue' => FALSE]);
+      $body = implode("\n", array_map('strval', $message['body']));
+      $this->assertStringNotContainsString('manage-repos', $body, $key);
+      // A failed check has no review coming, so it promises no email.
+      $this->assertSame($key !== 'review_run_failed', str_contains($body, 'You will get an email when the review is ready to open.'), $key);
+      $this->assertStringNotContainsString('use Recheck', $body, $key);
+      $this->assertStringNotContainsString('project manager can run', $body, $key);
+    }
+  }
+
+  /**
+   * Turning a review down tells the reviewers who take new submissions.
+   *
+   * Not whoever turned it down, nor a reviewer who opted out.
+   */
+  public function testTurnedDownGoesToReviewers(): void {
+    $repo = $this->makeRepo('ready_for_review');
+    $this->notifier()->notifyTurnedDown($repo, $this->developer);
+    $this->assertSame(['alice@example.com'], $this->recipients('review_turned_down'));
+    $this->assertStringContainsString('dev turned down', $this->getMails()[0]['body']);
+
+    $this->notifier()->notifyTurnedDown($repo, $this->alice);
+    $this->assertSame(['alice@example.com'], $this->recipients('review_turned_down'));
+  }
+
+  /**
    * The emails that link to the repo's review.
    *
    * The run-ready email links to the review it names when it has one, and
@@ -296,6 +363,7 @@ class ReviewerEmailsTest extends KernelTestBase {
     'review_run_ready',
     'review_run_failed',
     'review_assigned',
+    'review_turned_down',
     'review_update',
   ];
 
