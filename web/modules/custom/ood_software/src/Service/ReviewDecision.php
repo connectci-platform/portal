@@ -238,7 +238,7 @@ final class ReviewDecision {
     // Read under "When you send this", by someone who may not have the page in
     // mind any more, so each is a whole sentence: first the catalog, then the
     // review, then what the contributor can do.
-    $publish = new TranslatableMarkup('The review is not published yet. When you are ready, press Publish on the review.');
+    $publish = new TranslatableMarkup('The review is not public yet. Publish it from the review when you are ready.');
     if (count($distinct) === 1) {
       $out[] = match ($distinct[0]) {
         'accept' => $repoPublished
@@ -255,10 +255,9 @@ final class ReviewDecision {
           : new TranslatableMarkup('The repo does not go live.'),
       };
       $out[] = match ($distinct[0]) {
-        'accept' => new TranslatableMarkup('The review is published too, so anyone can read it.'),
+        'accept' => new TranslatableMarkup('The review becomes public, so anyone can read it.'),
         'accept_with_suggestions' => $publish,
-        'request_changes' => new TranslatableMarkup('The public cannot see the review.'),
-        default => new TranslatableMarkup('The review is not published, so the public cannot see it.'),
+        default => new TranslatableMarkup('The public cannot see the review.'),
       };
     }
     else {
@@ -266,7 +265,7 @@ final class ReviewDecision {
         $out[] = $repoPublished
           ? new TranslatableMarkup('The repo stays live and the accepted apps go live.')
           : new TranslatableMarkup('The repo goes live with the accepted apps.');
-        $out[] = new TranslatableMarkup('The review is published too, so anyone can read it.');
+        $out[] = new TranslatableMarkup('The review becomes public, so anyone can read it.');
       }
       elseif ($any('accept_with_suggestions')) {
         $out[] = $repoPublished
@@ -279,9 +278,6 @@ final class ReviewDecision {
           ? new TranslatableMarkup('The repo stays live as it is. The update goes back to the contributor for changes.')
           : new TranslatableMarkup('The repo does not go live. It goes back to the contributor for changes.');
         $out[] = new TranslatableMarkup('The public cannot see the review.');
-      }
-      if ($any('reject')) {
-        $out[] = new TranslatableMarkup('The declined apps stay out of the catalog.');
       }
     }
     if ($any('request_changes')) {
