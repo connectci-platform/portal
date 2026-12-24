@@ -307,7 +307,13 @@
         if (chosen.every((v) => order.includes(v))) {
           const distinct = order.filter((d) => chosen.includes(d));
           lines = [...((data.sets || {})[distinct.join('+')] || [])];
-          if (distinct.length > 1) {
+          // As ReviewPageForm::effectLines(): a first send names each app
+          // when they differ; an update names the apps that move on their
+          // own, which is whenever the repo stays in the catalog.
+          const each = data.moved
+            ? distinct.includes('accept') || distinct.includes('accept_with_suggestions')
+            : distinct.length > 1;
+          if (each) {
             selects.forEach((s) => {
               const pid = (s.name.match(/^conclusion\[(\d+)\]$/) || [])[1];
               const line = ((data.apps || {})[pid] || {})[s.value];

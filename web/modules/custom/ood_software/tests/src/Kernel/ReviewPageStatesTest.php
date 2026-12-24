@@ -475,6 +475,33 @@ class ReviewPageStatesTest extends ReviewStatesTestBase {
     $lines = \Drupal\ood_software\Form\ReviewPageForm::effectLines($data, [$pids[0] => 'accept', $pids[1] => 'reject']);
     $this->assertContains('The repo stays live in the catalog.', $lines);
     $this->assertContains('Beta: comes out of the catalog.', $lines);
+    // When the repo itself comes out, its sentence covers every app.
+    $lines = \Drupal\ood_software\Form\ReviewPageForm::effectLines($data, [$pids[0] => 'reject', $pids[1] => 'reject']);
+    $this->assertSame([], array_filter($lines, static fn (string $line): bool => str_contains($line, 'Beta:')));
+  }
+
+  /**
+   * While updating, an app that goes live for the first time is named.
+   *
+   * Even when every app gets the same decision: the repo was live already, so
+   * its sentence says only that it stays live.
+   */
+  public function testEffectLineWhileUpdatingNamesAnAppThatGoesLive(): void {
+    [$repo, $apps] = $this->repo('published', ['published', 'ready_for_review']);
+    $review = $this->review($repo, $apps);
+    $this->decide($review, 0, 'accept');
+    $this->decide($review, 1, 'request_changes');
+    $this->assertNull($this->container->get('ood_software.review_decision_applier')->send(Node::load($review->id()), 'One to fix.'));
+    drupal_static_reset();
+    $this->container->get('entity_type.manager')->getStorage('node')->resetCache();
+
+    [$form] = $this->page($this->reviewer, $review, '?update=1');
+    $data = self::effectData($form['actions']['send_effect']);
+    $pids = array_keys($data['apps']);
+    $lines = \Drupal\ood_software\Form\ReviewPageForm::effectLines($data, [$pids[0] => 'accept', $pids[1] => 'accept']);
+    $this->assertContains('The repo stays live in the catalog.', $lines);
+    $this->assertContains('Beta: goes live.', $lines);
+    $this->assertSame([], array_filter($lines, static fn (string $line): bool => str_contains($line, 'Alpha:')));
   }
 
 }

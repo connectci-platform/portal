@@ -1312,6 +1312,8 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       'sets' => $sets,
       'apps' => $apps,
       'undecided' => (string) $this->t('Choose a decision for every app to see what sending does.'),
+      // An update's app lines are only the apps that move on their own.
+      'moved' => $updating,
     ];
     return [
       '#type' => 'container',
@@ -1330,7 +1332,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
    *
    * The page's script does the same as the reviewer changes a decision.
    *
-   * @param array{sets: array<string, string[]>, apps: array<string, array<string, string>>, undecided: string} $data
+   * @param array{sets: array<string, string[]>, apps: array<string, array<string, string>>, undecided: string, moved?: bool} $data
    *   The words, see sendEffect().
    * @param array<string, string|null> $decisions
    *   Verdict id => the decision picked, or NULL for none.
@@ -1344,7 +1346,13 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     }
     $distinct = array_values(array_intersect(ReviewProgress::DECISIONS, $decisions));
     $lines = $data['sets'][implode('+', $distinct)] ?? [];
-    if (count($distinct) > 1) {
+    // A first send names each app when they are decided differently. An update
+    // names the apps that move on their own, which is whenever the repo stays
+    // in the catalog; when it comes out, its sentence covers them all.
+    $each = empty($data['moved'])
+      ? count($distinct) > 1
+      : array_intersect(['accept', 'accept_with_suggestions'], $distinct) !== [];
+    if ($each) {
       foreach ($decisions as $pid => $decision) {
         if (isset($data['apps'][$pid][$decision])) {
           $lines[] = $data['apps'][$pid][$decision];
