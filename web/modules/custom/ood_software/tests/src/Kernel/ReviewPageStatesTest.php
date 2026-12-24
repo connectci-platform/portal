@@ -118,6 +118,9 @@ class ReviewPageStatesTest extends ReviewStatesTestBase {
     $this->assertFalse($form['#page']['states']['public']);
     $this->assertStringContainsString('This review is shown to the public: No', $text);
     $this->assertSame(['Archived'], self::labels($form['#page']['states']['catalog']));
+    // Nor does the note by the Public Summary say it is.
+    $this->assertStringNotContainsString('Shown to the public.', $text);
+    $this->assertStringContainsString('The public cannot see this review while the repo is out of the catalog.', $text);
   }
 
   /**
@@ -385,6 +388,89 @@ class ReviewPageStatesTest extends ReviewStatesTestBase {
     [$repo, $apps] = $this->repo('archived', ['archived']);
     $message = strip_tags((string) $applier->updateBlocker($this->review($repo, $apps, ['accept'])));
     $this->assertStringContainsString('is Archived, so the decision cannot be updated.', $message);
+  }
+
+  /**
+   * Names reach the line as they were typed, not as HTML entities.
+   */
+  public function testEffectLineKeepsNamesAsTyped(): void {
+    $this->owner->setUsername("Mary O'Brien")->save();
+    [$repo, $apps] = $this->repo('ready_for_review', ['ready_for_review', 'ready_for_review']);
+    $apps[0]->setTitle('R & Python')->setSyncing(TRUE)->save();
+    [$form] = $this->page($this->reviewer, $this->review($repo, $apps, NULL, ['accept', 'reject']));
+    $effect = $form['actions']['send_decision']['effect'];
+    $lines = implode(' | ', self::effectLines($effect));
+    $this->assertStringContainsString("Mary O'Brien", $lines);
+    $this->assertStringContainsString('R & Python: goes live.', $lines);
+    $drawn = json_encode(self::effectData($effect), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $this->assertStringNotContainsString('&#039;', $drawn);
+    $this->assertStringNotContainsString('&amp;', $drawn);
+  }
+
+  /**
+   * A decision on a verdict with no app still counts on the confirm page.
+   *
+   * The applier plans from every decision, whether or not the app has a node.
+   */
+  public function testConfirmCountsADecisionWithNoApp(): void {
+    [$repo, $apps] = $this->repo('ready_for_review', ['ready_for_review']);
+    $review = $this->review($repo, $apps);
+    $this->decide($review, 0, 'accept');
+    Paragraph::load($review->get('field_arv_verdicts')->getValue()[0]['target_id'])->set('field_rvv_app_ref', NULL)->save();
+    $this->container->get('entity_type.manager')->getStorage('node')->resetCache();
+    [$form] = $this->confirm($review);
+    $this->assertSame([
+      ['Repo', 'Not live → Live', 'In review → Accepted'],
+      ['Shown to the public', 'No → Yes', ''],
+    ], $form['outcome']['#rows']);
+  }
+
+  /**
+   * A reviewer kept out by another's claim gets no words for absent buttons.
+   */
+  public function testAnotherReviewersClaimHidesTheLineAndTheNote(): void {
+    $second = $this->createUser(['access content', 'administer appverse content'], 'second');
+    $claims = $this->container->get('ood_software.review_claim');
+    [$repo, $apps] = $this->repo('ready_for_review', ['ready_for_review']);
+    $review = $this->review($repo, $apps, NULL, ['accept']);
+    $this->assertTrue($claims->claim((int) $review->id(), $second));
+    [, $text] = $this->page($this->reviewer, $review);
+    $this->assertStringNotContainsString('When you send this', $text);
+    $this->assertStringNotContainsString('Choose a decision for every app', $text);
+
+    [$repo, $apps] = $this->repo('needs_adjustment', ['needs_adjustment']);
+    $review = $this->review($repo, $apps, ['request_changes'], [], 'in_review');
+    $this->assertTrue($claims->claim((int) $review->id(), $second));
+    [, $text] = $this->page($this->reviewer, $review);
+    $this->assertStringNotContainsString('Starts a new review of the latest commit', $text);
+  }
+
+  /**
+   * While updating, an app that leaves the catalog on its own is named.
+   *
+   * The repo stays live on the other app, so the repo's sentence does not
+   * cover it.
+   */
+  public function testEffectLineWhileUpdatingNamesAnAppThatComesOut(): void {
+    [$repo, $apps] = $this->repo('ready_for_review', ['ready_for_review', 'ready_for_review']);
+    $review = $this->review($repo, $apps);
+    $this->decide($review, 0, 'accept');
+    $this->decide($review, 1, 'accept');
+    $this->assertNull($this->container->get('ood_software.review_decision_applier')->send(Node::load($review->id()), 'Accepted.'));
+    drupal_static_reset();
+    $this->container->get('entity_type.manager')->getStorage('node')->resetCache();
+
+    [$form] = $this->page($this->reviewer, $review, '?update=1');
+    $data = self::effectData($form['actions']['send_effect']);
+    $beta = array_values($data['apps'])[1];
+    $this->assertSame('Beta: comes out of the catalog.', $beta['reject']);
+    $this->assertSame('Beta: comes out of the catalog.', $beta['request_changes']);
+    // Staying live is not news.
+    $this->assertArrayNotHasKey('accept', $beta);
+    $pids = array_keys($data['apps']);
+    $lines = \Drupal\ood_software\Form\ReviewPageForm::effectLines($data, [$pids[0] => 'accept', $pids[1] => 'reject']);
+    $this->assertContains('The repo stays live in the catalog.', $lines);
+    $this->assertContains('Beta: comes out of the catalog.', $lines);
   }
 
 }

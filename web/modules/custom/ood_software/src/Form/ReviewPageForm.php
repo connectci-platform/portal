@@ -15,6 +15,7 @@ use Drupal\Core\Cache\Cache;
 use Drupal\Core\Datetime\DateFormatterInterface;
 use Drupal\Core\DependencyInjection\ClassResolverInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\Component\Render\PlainTextOutput;
 use Drupal\Core\Form\FormBase;
 use Drupal\Core\Form\FormBuilderInterface;
 use Drupal\Core\Form\EnforcedResponseException;
@@ -545,13 +546,16 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
         '#limit_validation_errors' => [['assessment'], ['new_note']],
       ];
       // On the page, not in a tooltip: a keyboard or touch user never saw the
-      // tooltip (D8-3195).
-      $form['actions']['next_round_note'] = [
-        '#type' => 'html_tag',
-        '#tag' => 'p',
-        '#value' => $this->t('Starts a new review of the latest commit. Review goes back to In review, the catalog does not change, and the contributor is not told.'),
-        '#attributes' => ['id' => 'arv-next-round-note', 'class' => ['arv-button-note']],
-      ];
+      // tooltip (D8-3195). Not for a reviewer another's claim keeps out, who
+      // has no button for it to describe.
+      if ($claim === NULL) {
+        $form['actions']['next_round_note'] = [
+          '#type' => 'html_tag',
+          '#tag' => 'p',
+          '#value' => $this->t('Starts a new review of the latest commit. Review goes back to In review, the catalog does not change, and the contributor is not told.'),
+          '#attributes' => ['id' => 'arv-next-round-note', 'class' => ['arv-button-note']],
+        ];
+      }
     }
     $form['actions']['save'] = [
       '#type' => 'submit',
@@ -565,7 +569,8 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     // stale findings is the wrong review), and not once a decision is sent.
     if (!$page['decision']['sent'] && $page['state'] !== 'published' && empty($page['superseded_by']) && !$page['withdrawn']) {
       $form['actions']['send_decision'] = $this->sendButton($form, $page, $form_state);
-      $effect = $this->sendEffect($form, $page, $node, FALSE);
+      // Nothing to describe for a reviewer another's claim keeps out.
+      $effect = $claim === NULL ? $this->sendEffect($form, $page, $node, FALSE) : NULL;
       if ($effect !== NULL) {
         $form['actions']['send_decision']['effect'] = $effect;
         $form['actions']['send_decision']['button']['#attributes']['aria-describedby'] = 'arv-send-reason arv-send-effect';
@@ -1267,7 +1272,9 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       else {
         $sentences = ReviewDecision::consequences(array_combine($set, $set), $repoLive, $contributor);
       }
-      $sets[implode('+', $set)] = array_map('strval', $sentences);
+      // Plain text: the list and the script each escape it once, and a name
+      // already escaped here would show its entities.
+      $sets[implode('+', $set)] = array_map(PlainTextOutput::renderFromHtml(...), $sentences);
     }
 
     $apps = [];
@@ -1277,15 +1284,27 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       $chosen = $form['conclusion'][$pid]['#default_value'] ?? NULL;
       // One saved below its floor is not offered, so it is not decided.
       $decisions[$pid] = isset($form['conclusion'][$pid]['#options'][$chosen ?? '']) ? $chosen : NULL;
-      // Each app's own line, for apps decided differently. An update's table
-      // on the next page lists them instead.
-      if (!$updating && isset($before['apps'][$pid])) {
+      // Each app's own line, for apps decided differently.
+      if (isset($before['apps'][$pid])) {
         $apps[$pid] = ['name' => (string) $app['name']];
+        $live = $before['apps'][$pid]['catalog'] === AppverseStates::LIVE;
         foreach (ReviewProgress::DECISIONS as $decision) {
-          $apps[$pid][$decision] = (string) $this->t('@app: @what', [
-            '@app' => $app['name'],
-            '@what' => DecisionOutcome::appSentence($decision, $before['apps'][$pid]['catalog'] === AppverseStates::LIVE),
-          ]);
+          $what = DecisionOutcome::appSentence($decision, $live);
+          if ($updating) {
+            // An update's table on the next page lists every app; here only
+            // one that goes into or comes out of the catalog on its own, which
+            // the repo's sentence does not cover.
+            $one = [$pid => $before['apps'][$pid]];
+            [$from, $to] = DecisionOutcome::moves(['apps' => $one] + $before, [$pid => $decision, 'other' => 'accept'], TRUE, $wasLive)['apps'][$pid]['catalog'];
+            $what = match (TRUE) {
+              $from === $to => NULL,
+              $to === AppverseStates::LIVE => $this->t('goes live.'),
+              default => $this->t('comes out of the catalog.'),
+            };
+          }
+          if ($what !== NULL) {
+            $apps[$pid][$decision] = PlainTextOutput::renderFromHtml($this->t('@app: @what', ['@app' => $app['name'], '@what' => $what]));
+          }
         }
       }
     }

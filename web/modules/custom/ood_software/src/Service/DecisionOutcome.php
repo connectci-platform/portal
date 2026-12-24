@@ -71,6 +71,11 @@ final class DecisionOutcome {
         'review' => [$app['review'], $review],
       ];
     }
+    // A verdict can have no app node. Its decision still moves the repo, as
+    // the applier plans from every decision.
+    foreach (array_diff_key($appDecisions, $before['apps']) as $decision) {
+      $reviews[] = AppverseStates::fromDecision($decision) ?? $before['repo']['review'];
+    }
     return [
       'repo' => [
         'catalog' => [$repoNow, $repoAfter],

@@ -213,4 +213,18 @@ class DecisionOutcomeTest extends UnitTestCase {
     }
   }
 
+  /**
+   * A decision for an app that is not listed still moves the repo.
+   *
+   * A verdict can have no app node; the applier plans from its decision all
+   * the same.
+   */
+  public function testDecisionForAnAppThatIsNotListed(): void {
+    $moves = DecisionOutcome::moves(self::before(S::NOT_LIVE, S::IN_REVIEW, []), ['9' => 'accept']);
+    $this->assertSame([S::NOT_LIVE, S::LIVE], $moves['repo']['catalog']);
+    $this->assertSame([S::IN_REVIEW, S::ACCEPTED], $moves['repo']['review']);
+    $this->assertSame([FALSE, TRUE], $moves['public']);
+    $this->assertSame([], $moves['apps']);
+  }
+
 }

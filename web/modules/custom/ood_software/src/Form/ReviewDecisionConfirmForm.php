@@ -230,7 +230,9 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
     if (!$repo instanceof NodeInterface || $before === NULL) {
       return NULL;
     }
-    $decisions = array_map('strval', array_intersect_key($this->appDecisions, $before['apps']));
+    // Every decision, as the applier plans from them: a verdict whose app has
+    // no node still moves the repo.
+    $decisions = array_map('strval', $this->appDecisions);
     // As the applier reads it: live before this round's first decision.
     $wasLive = (bool) (ReviewDecisionApplier::sent($review)['was_live'] ?? $repo->isPublished());
     return DecisionOutcome::moves($before, $decisions, $this->updating, $wasLive);
