@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\Tests\ood_software\Kernel;
 
 use Drupal\Core\Session\AnonymousUserSession;
+use Drupal\ood_software\Service\ReviewDecision;
 
 /**
  * The review page shows the repo's two states and what a button changes.
@@ -150,6 +151,122 @@ class ReviewPageStatesTest extends ReviewStatesTestBase {
     [$form, $text] = $this->page($this->reviewer, $review);
     $this->assertArrayNotHasKey('states', $form['#page']);
     $this->assertStringNotContainsString('In catalog', $text);
+  }
+
+  /**
+   * The lines of the "When you send this" list by a button.
+   *
+   * @param array<string, mixed> $effect
+   *   The element.
+   *
+   * @return string[]
+   *   Its lines.
+   */
+  protected static function effectLines(array $effect): array {
+    return array_map('strval', $effect['list']['#items']);
+  }
+
+  /**
+   * What the script draws the line from.
+   *
+   * @param array<string, mixed> $effect
+   *   The element.
+   *
+   * @return array<string, mixed>
+   *   The decoded data.
+   */
+  protected static function effectData(array $effect): array {
+    return json_decode((string) $effect['#attributes']['data-effects'], TRUE, 512, JSON_THROW_ON_ERROR);
+  }
+
+  /**
+   * The line by the send button says what the saved decision would change.
+   */
+  public function testEffectLineMatchesTheSavedDecision(): void {
+    [$repo, $apps] = $this->repo('ready_for_review', ['ready_for_review']);
+    [$form, $text] = $this->page($this->reviewer, $this->review($repo, $apps, NULL, ['request_changes']));
+    $expected = array_map('strval', ReviewDecision::consequences(['request_changes'], FALSE, 'owner'));
+    $this->assertSame($expected, self::effectLines($form['actions']['send_decision']['effect']));
+    // The list's items come out of the markup with nothing between them.
+    $this->assertStringContainsString('When you send this' . implode('', $expected), $text);
+    // The button is described by what is left and by what sending changes.
+    $this->assertSame('arv-send-reason arv-send-effect', $form['actions']['send_decision']['button']['#attributes']['aria-describedby']);
+  }
+
+  /**
+   * With an app undecided the line promises nothing.
+   */
+  public function testEffectLineBeforeAnyDecision(): void {
+    [$repo, $apps] = $this->repo('ready_for_review', ['ready_for_review', 'ready_for_review']);
+    [$form] = $this->page($this->reviewer, $this->review($repo, $apps, NULL, ['accept']));
+    $this->assertSame(['Choose a decision for every app to see what sending does.'], self::effectLines($form['actions']['send_decision']['effect']));
+  }
+
+  /**
+   * Apps decided differently each get a line, and a live app stays live.
+   */
+  public function testEffectLineForAMixedDecision(): void {
+    [$repo, $apps] = $this->repo('published', ['ready_for_review', 'published']);
+    [$form] = $this->page($this->reviewer, $this->review($repo, $apps, NULL, ['accept', 'reject']));
+    $lines = self::effectLines($form['actions']['send_decision']['effect']);
+    $this->assertSame('The repo stays live and the accepted apps go live.', $lines[0]);
+    $this->assertContains('Alpha: goes live.', $lines);
+    $this->assertContains('Beta: stays live as it is; the update is declined.', $lines);
+    $this->assertStringNotContainsString('stay out of the catalog', implode(' ', $lines));
+  }
+
+  /**
+   * The script has the words for every set of decisions that can be picked.
+   */
+  public function testEffectDataHasEverySet(): void {
+    [$repo, $apps] = $this->repo('ready_for_review', ['ready_for_review', 'ready_for_review']);
+    [$form] = $this->page($this->reviewer, $this->review($repo, $apps));
+    $data = self::effectData($form['actions']['send_decision']['effect']);
+    $this->assertCount(15, $data['sets']);
+    $this->assertSame(array_map('strval', ReviewDecision::consequences(['accept', 'reject'], FALSE, 'owner')), $data['sets']['accept+reject']);
+    $this->assertArrayHasKey('accept+accept_with_suggestions+request_changes+reject', $data['sets']);
+    $this->assertSame('Choose a decision for every app to see what sending does.', $data['undecided']);
+    $this->assertSame(['Alpha', 'Beta'], array_column($data['apps'], 'name'));
+    $this->assertSame('Alpha: does not go live; changes requested.', reset($data['apps'])['request_changes']);
+  }
+
+  /**
+   * While updating a sent decision, the line says what the update moves.
+   *
+   * Taking back the Accept that put a new repo in the catalog takes it out.
+   */
+  public function testEffectLineWhileUpdating(): void {
+    [$repo, $apps] = $this->repo('ready_for_review', ['ready_for_review']);
+    $review = $this->review($repo, $apps, NULL, ['accept']);
+    $applier = $this->container->get('ood_software.review_decision_applier');
+    $this->assertNull($applier->send($review, 'Accepted.'));
+    drupal_static_reset();
+    $this->container->get('entity_type.manager')->getStorage('node')->resetCache();
+
+    [$form, $text] = $this->page($this->reviewer, $review, '?update=1');
+    $emailed = 'The contributor is emailed that this replaces the earlier decision.';
+    $this->assertSame(['The repo stays live in the catalog.', $emailed], self::effectLines($form['actions']['send_effect']));
+    $data = self::effectData($form['actions']['send_effect']);
+    $this->assertSame(['The repo and its apps come out of the catalog.', 'The review stops being public.', $emailed], $data['sets']['request_changes']);
+    $this->assertSame(['The repo and its apps come out of the catalog.', 'The review stops being public.', $emailed], $data['sets']['reject']);
+    $this->assertStringContainsString('When you send thisThe repo stays live in the catalog.', $text);
+  }
+
+  /**
+   * The other buttons say what they change in words on the page.
+   */
+  public function testButtonNotes(): void {
+    [$repo, $apps] = $this->repo('ready_for_review', ['ready_for_review']);
+    [, $text] = $this->page($this->reviewer, $this->review($repo, $apps));
+    $this->assertStringContainsString('Saving changes nothing for the repo and tells nobody.', $text);
+
+    // Sent back: the reviewer can start the next round for the contributor.
+    [$repo, $apps] = $this->repo('needs_adjustment', ['needs_adjustment']);
+    [$form, $text] = $this->page($this->reviewer, $this->review($repo, $apps, ['request_changes'], [], 'in_review'));
+    $this->assertArrayHasKey('next_round', $form['actions']);
+    $this->assertStringContainsString('Starts a new review of the latest commit. Review goes back to In review, the catalog does not change, and the contributor is not told.', $text);
+    $this->assertStringContainsString('Saving changes the Public Summary and notes only.', $text);
+    $this->assertArrayNotHasKey('title', $form['actions']['next_round']['#attributes']);
   }
 
 }

@@ -551,7 +551,9 @@
   font-size: .8rem;
   color: #dddedf;
 }
-.arv-page .publish-block .arv-send-reason {
+.arv-page .publish-block .arv-send-reason,
+.arv-page .publish-block .arv-send-effect,
+.arv-page .publish-block .arv-button-note {
   color: var(--gray-300);
 }
 
@@ -1907,15 +1909,21 @@
   text-align: center;
   margin-top: 8px;
 }
-.arv-page .arv-send-reason {
+.arv-page .arv-send-reason,
+.arv-page .arv-send-effect,
+.arv-page .arv-button-note {
   margin-top: 8px;
   font-size: var(--sb-helper);
   color: var(--sb-helper-color);
 }
+.arv-page .arv-button-note { margin-bottom: 0; }
 .arv-page .arv-send-reason[hidden] { display: none; }
-.arv-page .arv-send-reason p { margin: 0 0 2px; }
-.arv-page .arv-send-reason ul { margin: 0; padding-left: 1.1rem; list-style: disc; }
-.arv-page .arv-send-reason li { margin: 0 0 2px; }
+.arv-page .arv-send-reason p,
+.arv-page .arv-send-effect p { margin: 0 0 2px; }
+.arv-page .arv-send-reason ul,
+.arv-page .arv-send-effect ul { margin: 0; padding-left: 1.1rem; list-style: disc; }
+.arv-page .arv-send-reason li,
+.arv-page .arv-send-effect li { margin: 0 0 2px; }
 .arv-page .publish-block .arv-send-reason a { color: inherit; text-decoration: underline; }
 
 /* The decision confirm page: the email as the contributor will get it. */

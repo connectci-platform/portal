@@ -325,7 +325,7 @@
      chance to act on the suggestions, or right away (appverse-planning#29). #}
   {% if is_reviewer and page.decision.publish_url %}
     <div class="arv-publish-bar">
-      <span>{{ 'Accepted with suggestions. Publish when the contributor has had a chance to act on them, or right away.'|t }}</span>
+      <span>{{ 'Accepted with suggestions. Publish when the contributor has had a chance to act on them, or right away.'|t }} {{ 'The accepted apps and the repo go live, the review becomes public, and the contributor is emailed if anything new went live.'|t }}</span>
       <a class="btn primary" href="{{ page.decision.publish_url }}">{{ 'Publish app and review'|t }}</a>
     </div>
   {% endif %}
@@ -668,6 +668,7 @@
           {% if page.decision.sent %}
             <div class="publish-note">
               {{ page.state == 'published' ? 'Shown to the public.'|t : 'The contributor can read this; the public cannot.'|t }}
+              {{ 'Saving changes the Public Summary and notes only.'|t }}
             </div>
           {% else %}
             <h2 class="sec">{{ 'Finish Review'|t }}</h2>
@@ -680,7 +681,7 @@
                preview (appverse-planning#53). #}
             <div class="publish-note">
               {{ can_decide
-                ? 'Save your work, preview the email, or send the decision. Sending shows you the email first.'|t
+                ? 'Save your work, or preview the email and send the decision. Saving changes nothing for the repo and tells nobody.'|t
                 : 'Save your work on this review.'|t }}
             </div>
           {% endif %}
