@@ -327,9 +327,12 @@ final class ReviewDecisionApplier {
    * The word a reviewer knows a repo that cannot be decided by (D8-3195).
    */
   private static function stateWord(string $state): string {
-    return $state === 'archived'
-      ? AppverseStates::catalogLabel(AppverseStates::ARCHIVED)
-      : AppverseStates::reviewLabel(AppverseStates::review($state, FALSE, NULL));
+    return match ($state) {
+      'archived' => AppverseStates::catalogLabel(AppverseStates::ARCHIVED),
+      // Never submitted, or accepted once and pulled back: true of both.
+      'draft' => (string) new TranslatableMarkup('back with the contributor'),
+      default => AppverseStates::reviewLabel(AppverseStates::review($state, FALSE, NULL)),
+    };
   }
 
   /**

@@ -675,7 +675,8 @@
               {% else %}
                 {{ 'Shown to the public.'|t }}
               {% endif %}
-              {{ 'Saving changes the Public Summary and notes only.'|t }}
+              {# Save is not offered while a sent decision is being updated. #}
+              {% if not form['#updating'] %}{{ 'Saving changes the Public Summary and notes only.'|t }}{% endif %}
             </div>
           {% else %}
             <h2 class="sec">{{ 'Finish Review'|t }}</h2>

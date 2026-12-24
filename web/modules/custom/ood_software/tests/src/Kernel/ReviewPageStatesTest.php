@@ -256,6 +256,8 @@ class ReviewPageStatesTest extends ReviewStatesTestBase {
     $this->assertSame(['The repo and its apps come out of the catalog.', 'The review stops being public.', $emailed], $data['sets']['request_changes']);
     $this->assertSame(['The repo and its apps come out of the catalog.', 'The review stops being public.', $emailed], $data['sets']['reject']);
     $this->assertStringContainsString('When you send thisThe repo stays live in the catalog.', $text);
+    // Save is not offered while updating, so nothing is said about saving.
+    $this->assertStringNotContainsString('Saving changes the Public Summary and notes only.', $text);
   }
 
   /**
@@ -383,7 +385,9 @@ class ReviewPageStatesTest extends ReviewStatesTestBase {
     $this->assertStringContainsString('is Declined, not awaiting review', strip_tags((string) $applier->repoBlocker($this->review($repo, $apps, NULL, ['accept']))));
 
     [$repo, $apps] = $this->repo('draft', ['draft']);
-    $this->assertStringContainsString('is Not submitted, not awaiting review', strip_tags((string) $applier->repoBlocker($this->review($repo, $apps, NULL, ['accept']))));
+    // Draft is where a repo sits before it is submitted and after it is pulled
+    // back, so the word has to be true of both.
+    $this->assertStringContainsString('is back with the contributor, not awaiting review', strip_tags((string) $applier->repoBlocker($this->review($repo, $apps, NULL, ['accept']))));
 
     [$repo, $apps] = $this->repo('archived', ['archived']);
     $message = strip_tags((string) $applier->updateBlocker($this->review($repo, $apps, ['accept'])));
