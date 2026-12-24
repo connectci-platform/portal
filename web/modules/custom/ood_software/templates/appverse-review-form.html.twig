@@ -325,7 +325,7 @@
      chance to act on the suggestions, or right away (appverse-planning#29). #}
   {% if is_reviewer and page.decision.publish_url %}
     <div class="arv-publish-bar">
-      <span>{{ 'Accepted with suggestions. Publish when the contributor has had a chance to act on them, or right away.'|t }}</span>
+      <span>{{ 'Accepted with suggestions. Publish when the contributor has had a chance to act on them, or right away.'|t }} {{ 'The accepted apps and the repo go live, the review becomes public, and the contributor is emailed if anything new went live.'|t }}</span>
       <a class="btn primary" href="{{ page.decision.publish_url }}">{{ 'Publish app and review'|t }}</a>
     </div>
   {% endif %}
@@ -402,6 +402,11 @@
       {% endif %}
     </div>
   </div>
+  {# Whether the repo is live and where its review stands, read as they are
+     now, so an old review shows today's state (D8-3195). #}
+  {% if page.states %}
+    {% include '@ood_software/appverse-review-states.html.twig' with {states: page.states} only %}
+  {% endif %}
   {% if form['#progress'] %}
     <div class="arv-progress-block">
       {{ form['#progress'] }}
@@ -662,7 +667,16 @@
         <div class="publish-block">
           {% if page.decision.sent %}
             <div class="publish-note">
-              {{ page.state == 'published' ? 'Published.'|t : 'The contributor can read this; the public cannot.'|t }}
+              {# Public means published and its repo live, as the header says (D8-3195). #}
+              {% if page.state != 'published' %}
+                {{ 'The contributor can read this; the public cannot.'|t }}
+              {% elseif page.states and not page.states.public %}
+                {{ 'The public cannot see this review while the repo is out of the catalog.'|t }}
+              {% else %}
+                {{ 'Shown to the public.'|t }}
+              {% endif %}
+              {# Save is not offered while a sent decision is being updated. #}
+              {% if not form['#updating'] %}{{ 'Saving changes the Public Summary and notes only.'|t }}{% endif %}
             </div>
           {% else %}
             <h2 class="sec">{{ 'Finish Review'|t }}</h2>
@@ -675,7 +689,7 @@
                preview (appverse-planning#53). #}
             <div class="publish-note">
               {{ can_decide
-                ? 'Save your work, preview the email, or send the decision. Sending shows you the email first.'|t
+                ? 'Save your work, or preview the email and send the decision. Saving changes nothing for the repo and tells nobody.'|t
                 : 'Save your work on this review.'|t }}
             </div>
           {% endif %}

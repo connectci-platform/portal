@@ -175,7 +175,7 @@ final class ReviewDecisionApplier {
     }
     return $this->t('%repo is @state, not awaiting review, so nothing was changed. The contributor needs to re-submit it first.', [
       '%repo' => $repo->label(),
-      '@state' => str_replace('_', ' ', $state),
+      '@state' => self::stateWord($state),
     ]);
   }
 
@@ -247,7 +247,7 @@ final class ReviewDecisionApplier {
       $review->set('field_arv_sent_decisions', json_encode([
         'apps' => $decisions,
         'response' => $response,
-        'email' => $repo instanceof NodeInterface && $email !== NULL ? $this->renderSent($email, $repo) : NULL,
+        'email' => $repo instanceof NodeInterface ? $this->renderSent($email, $repo) : NULL,
         'was_live' => $wasLive,
       ]));
     }
@@ -285,7 +285,7 @@ final class ReviewDecisionApplier {
       $this->publishReview($review);
     }
 
-    return $repo instanceof NodeInterface && $email !== NULL ? [$repo, $email] : NULL;
+    return $repo instanceof NodeInterface ? [$repo, $email] : NULL;
   }
 
   /**
@@ -318,9 +318,21 @@ final class ReviewDecisionApplier {
     }
     $state = (string) ($repo->get('moderation_state')->value ?? '');
     if (!in_array($state, ['ready_for_review', 'needs_adjustment', 'declined', 'published'], TRUE)) {
-      return $this->t('%repo is @state, so the decision cannot be updated.', ['%repo' => $repo->label(), '@state' => str_replace('_', ' ', $state)]);
+      return $this->t('%repo is @state, so the decision cannot be updated.', ['%repo' => $repo->label(), '@state' => self::stateWord($state)]);
     }
     return NULL;
+  }
+
+  /**
+   * The word a reviewer knows a repo that cannot be decided by (D8-3195).
+   */
+  private static function stateWord(string $state): string {
+    return match ($state) {
+      'archived' => AppverseStates::catalogLabel(AppverseStates::ARCHIVED),
+      // Never submitted, or accepted once and pulled back: true of both.
+      'draft' => (string) new TranslatableMarkup('back with the contributor'),
+      default => AppverseStates::reviewLabel(AppverseStates::review($state, FALSE, NULL)),
+    };
   }
 
   /**
@@ -396,7 +408,7 @@ final class ReviewDecisionApplier {
     $review->set('field_arv_sent_decisions', json_encode([
       'apps' => $decisions,
       'response' => $response,
-      'email' => $repo instanceof NodeInterface && $email !== NULL ? $this->renderSent($email, $repo) : NULL,
+      'email' => $repo instanceof NodeInterface ? $this->renderSent($email, $repo) : NULL,
       'was_live' => $wasLive,
       'history' => $history,
     ]));
@@ -421,7 +433,7 @@ final class ReviewDecisionApplier {
     }
     $this->moveTo($review, $targets['review'], sprintf('Review page: decision updated by %s', $this->currentUser->getDisplayName()));
 
-    return $repo instanceof NodeInterface && $email !== NULL ? [$repo, $email] : NULL;
+    return $repo instanceof NodeInterface ? [$repo, $email] : NULL;
   }
 
   /**
@@ -915,9 +927,7 @@ final class ReviewDecisionApplier {
     $node->setRevisionUserId((int) $this->currentUser->id());
     $node->setRevisionCreationTime($this->time->getCurrentTime());
     $node->setRevisionLogMessage($message);
-    if (method_exists($node, 'setValidationRequired')) {
-      $node->setValidationRequired(FALSE);
-    }
+    $node->setValidationRequired(FALSE);
     $node->save();
   }
 

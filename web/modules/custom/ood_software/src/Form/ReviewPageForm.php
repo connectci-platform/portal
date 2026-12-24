@@ -15,6 +15,7 @@ use Drupal\Core\Cache\Cache;
 use Drupal\Core\Datetime\DateFormatterInterface;
 use Drupal\Core\DependencyInjection\ClassResolverInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\Component\Render\PlainTextOutput;
 use Drupal\Core\Form\FormBase;
 use Drupal\Core\Form\FormBuilderInterface;
 use Drupal\Core\Form\EnforcedResponseException;
@@ -30,6 +31,7 @@ use Drupal\Core\Url;
 use Drupal\node\NodeInterface;
 use Drupal\ood_software\Controller\AppverseHubController;
 use Drupal\ood_software\Service\ContributorReviewView;
+use Drupal\ood_software\Service\DecisionOutcome;
 use Drupal\ood_software\Service\DuplicateCheck;
 use Drupal\ood_software\Service\FindingOverride;
 use Drupal\ood_software\Service\RepoMemberApps;
@@ -54,6 +56,7 @@ use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Drupal\ood_software\Service\AppverseReviewService;
+use Drupal\ood_software\Service\AppverseStates;
 use Drupal\ood_software\Service\GateCheck;
 use Drupal\ood_software\Service\SendChecklist;
 use Drupal\user\UserInterface;
@@ -144,6 +147,48 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
    * @var array<string, array{pid: string, gate: string, target: string, name: string, apps: array<int, string>, result: ?string}>
    */
   protected array $gates = [];
+
+  /**
+   * The repo's and apps' two states for the header, as they are now (D8-3195).
+   *
+   * For the reviewer's view only: the detail after the Review value is not
+   * for contributors or the public.
+   *
+   * @param \Drupal\node\NodeInterface $review
+   *   The review.
+   * @param \Drupal\node\NodeInterface $repo
+   *   Its repo.
+   * @param bool $superseded
+   *   Whether the repo has a newer review. The Review value belongs to that
+   *   one, so it is left out here.
+   * @param bool $inFlight
+   *   Whether the automated check is running now.
+   *
+   * @return array{catalog: array<int, array{key: string, label: string, modifier: string}>, review: array<int, array{key: string, label: string, modifier: string}>|null, detail: string, public: bool, apps: array<int, array{name: string, catalog: string, review: string|null}>}
+   *   Badges for the repo, labels for each app; apps is empty when the repo
+   *   has one app or none, whose values are the repo's.
+   */
+  protected function headerStates(NodeInterface $review, NodeInterface $repo, bool $superseded, bool $inFlight): array {
+    $states = $this->repoStates->forRepo($repo);
+    $now = $this->repoStates->forReview($review, $this->applier->appNodes($review), $this->applier->appNames($review), $states);
+    $apps = [];
+    if (count($states['apps']) > 1) {
+      foreach ($now['apps'] ?? [] as $app) {
+        $apps[] = [
+          'name' => $app['name'],
+          'catalog' => AppverseStates::catalogLabel($app['catalog']),
+          'review' => $superseded ? NULL : AppverseStates::reviewLabel($app['review']),
+        ];
+      }
+    }
+    return [
+      'catalog' => RepoStates::badges($states, 'catalog'),
+      'review' => $superseded ? NULL : RepoStates::badges($states, 'review'),
+      'detail' => $superseded ? '' : RepoStates::detailLabel($states, $repo->hasField('field_review_status') ? $repo->get('field_review_status')->value : NULL, $inFlight),
+      'public' => (bool) ($now['public'] ?? FALSE),
+      'apps' => $apps,
+    ];
+  }
 
   /**
    * The view a viewer gets.
@@ -322,12 +367,6 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
         '#steps' => $reviewerView ? $steps['reviewer'] : $steps['contributor'],
         '#variant' => 'steps',
       ];
-      // The header pill, from the same steps the line draws, so the two cannot
-      // disagree. It used to show the review node's own moderation state,
-      // which said "In review" over a line reading "Changes requested ·
-      // round 1": a different thing, and the less useful one now that
-      // waiting_for_contributor is retired (appverse-planning#53).
-      $form['#page']['chip'] = ReviewProgress::chip($canEdit ? $steps['reviewer'] : $steps['contributor']);
       // The old hint here described plumbing ("Your first save starts the
       // Review step"), which is not something the reviewer has to do or can
       // act on. What the page should say is where things end up, and that
@@ -337,6 +376,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     // contributor's or visitor's page carries neither, nor any polling.
     $rerun = $this->rerunState($node, $repo instanceof NodeInterface ? $repo : NULL);
     if ($reviewerView && $repo instanceof NodeInterface) {
+      $form['#page']['states'] = $this->headerStates($node, $repo, !empty($page['superseded_by']), $rerun['in_flight']);
       if ($rerun['in_flight']) {
         // Read by the review-status poller (D8-2931).
         $form['#attached']['library'][] = 'ood_software/review_status';
@@ -475,6 +515,13 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
         '#url' => Url::fromRoute('ood_software.review_page', ['node' => $node->id()]),
         '#attributes' => ['class' => ['btn', 'ghost']],
       ];
+      // An update can take a repo out of the catalog, so the page says what
+      // this one would move before the button is pressed (D8-3195).
+      $effect = $this->sendEffect($form, $page, $node, TRUE);
+      if ($effect !== NULL) {
+        $form['actions']['send_effect'] = $effect;
+        $form['actions']['send_update']['#attributes']['aria-describedby'] = 'arv-send-effect';
+      }
     }
     elseif ($page['decision']['sent'] && $page['decision']['update_blocker'] === NULL) {
       $form['actions']['update_decision'] = [
@@ -493,14 +540,22 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       $form['actions']['next_round'] = [
         '#type' => 'submit',
         '#value' => $this->t('Start the next round'),
-        '#attributes' => [
-          'class' => ['btn', 'primary'],
-          'title' => $this->t('Re-submit the repo for its contributor, as their Re-submit button does: a new automated check on the latest commit, and round @n.', ['@n' => $this->repoProgress->facts($repo)['round'] + 1]),
-        ],
+        '#attributes' => ['class' => ['btn', 'primary'], 'aria-describedby' => 'arv-next-round-note'],
         '#submit' => ['::startNextRound'],
         // What the reviewer may have typed and not saved (D8-3192).
         '#limit_validation_errors' => [['assessment'], ['new_note']],
       ];
+      // On the page, not in a tooltip: a keyboard or touch user never saw the
+      // tooltip (D8-3195). Not for a reviewer another's claim keeps out, who
+      // has no button for it to describe.
+      if ($claim === NULL) {
+        $form['actions']['next_round_note'] = [
+          '#type' => 'html_tag',
+          '#tag' => 'p',
+          '#value' => $this->t('Starts a new review of the latest commit. Review goes back to In review, the catalog does not change, and the contributor is not told.'),
+          '#attributes' => ['id' => 'arv-next-round-note', 'class' => ['arv-button-note']],
+        ];
+      }
     }
     $form['actions']['save'] = [
       '#type' => 'submit',
@@ -514,6 +569,12 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     // stale findings is the wrong review), and not once a decision is sent.
     if (!$page['decision']['sent'] && $page['state'] !== 'published' && empty($page['superseded_by']) && !$page['withdrawn']) {
       $form['actions']['send_decision'] = $this->sendButton($form, $page, $form_state);
+      // Nothing to describe for a reviewer another's claim keeps out.
+      $effect = $claim === NULL ? $this->sendEffect($form, $page, $node, FALSE) : NULL;
+      if ($effect !== NULL) {
+        $form['actions']['send_decision']['effect'] = $effect;
+        $form['actions']['send_decision']['button']['#attributes']['aria-describedby'] = 'arv-send-reason arv-send-effect';
+      }
     }
     if ($claim !== NULL) {
       // Read-only for someone else's claim: every input disabled, whichever
@@ -1160,6 +1221,145 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
         '#attributes' => ['class' => ['arv-send-status', 'visually-hidden'], 'role' => 'status'],
       ],
     ];
+  }
+
+  /**
+   * What sending would change, in a list by the button (D8-3195).
+   *
+   * Drawn here from the decisions the page was built with, and carrying the
+   * words for every set of decisions that can be picked, so the script can
+   * follow the reviewer's choice before anything is saved. A first decision
+   * uses the confirm page's sentences (ReviewDecision::consequences()); an
+   * update uses DecisionOutcome, because replacing a decision can take a repo
+   * out of the catalog.
+   *
+   * @param array<string, mixed> $form
+   *   The form so far, with its decision controls.
+   * @param array<string, mixed> $page
+   *   The page data.
+   * @param \Drupal\node\NodeInterface $review
+   *   The review.
+   * @param bool $updating
+   *   Whether a sent decision is being replaced.
+   *
+   * @return array<string, mixed>|null
+   *   The element, or NULL for a review whose repo is gone.
+   */
+  protected function sendEffect(array $form, array $page, NodeInterface $review, bool $updating): ?array {
+    $repo = $review->get('field_arv_repo')->entity;
+    $before = $this->repoStates->forReview($review, $this->applier->appNodes($review), $this->applier->appNames($review));
+    if (!$repo instanceof NodeInterface || $before === NULL) {
+      return NULL;
+    }
+    // As the confirm page works them out, so the two cannot disagree.
+    $repoLive = $repo->isPublished();
+    $contributor = $repo->getOwnerId() ? (string) $repo->getOwner()->getDisplayName() : '';
+    $wasLive = (bool) (ReviewDecisionApplier::sent($review)['was_live'] ?? $repoLive);
+
+    $sets = [];
+    $count = count(ReviewProgress::DECISIONS);
+    for ($mask = 1; $mask < (1 << $count); $mask++) {
+      $set = array_values(array_filter(ReviewProgress::DECISIONS, static fn (int $i): bool => (bool) ($mask & (1 << $i)), ARRAY_FILTER_USE_KEY));
+      if ($updating) {
+        // Where the repo and the review end up depends only on which
+        // decisions are there, so one app for each stands in for the repo's.
+        $standIns = ['repo' => $before['repo'], 'apps' => [], 'public' => $before['public']];
+        foreach ($set as $decision) {
+          $standIns['apps'][$decision] = ['name' => '', 'catalog' => $before['repo']['catalog'], 'review' => $before['repo']['review']];
+        }
+        $sentences = DecisionOutcome::updateSentences(DecisionOutcome::moves($standIns, array_combine($set, $set), TRUE, $wasLive));
+      }
+      else {
+        $sentences = ReviewDecision::consequences(array_combine($set, $set), $repoLive, $contributor);
+      }
+      // Plain text: the list and the script each escape it once, and a name
+      // already escaped here would show its entities.
+      $sets[implode('+', $set)] = array_map(PlainTextOutput::renderFromHtml(...), $sentences);
+    }
+
+    $apps = [];
+    $decisions = [];
+    foreach ($page['apps'] as $app) {
+      $pid = (string) $app['pid'];
+      $chosen = $form['conclusion'][$pid]['#default_value'] ?? NULL;
+      // One saved below its floor is not offered, so it is not decided.
+      $decisions[$pid] = isset($form['conclusion'][$pid]['#options'][$chosen ?? '']) ? $chosen : NULL;
+      // Each app's own line, for apps decided differently.
+      if (isset($before['apps'][$pid])) {
+        $apps[$pid] = ['name' => (string) $app['name']];
+        $live = $before['apps'][$pid]['catalog'] === AppverseStates::LIVE;
+        foreach (ReviewProgress::DECISIONS as $decision) {
+          $what = DecisionOutcome::appSentence($decision, $live);
+          if ($updating) {
+            // An update's table on the next page lists every app; here only
+            // one that goes into or comes out of the catalog on its own, which
+            // the repo's sentence does not cover.
+            $one = [$pid => $before['apps'][$pid]];
+            [$from, $to] = DecisionOutcome::moves(['apps' => $one] + $before, [$pid => $decision, 'other' => 'accept'], TRUE, $wasLive)['apps'][$pid]['catalog'];
+            $what = match (TRUE) {
+              $from === $to => NULL,
+              $to === AppverseStates::LIVE => $this->t('goes live.'),
+              default => $this->t('comes out of the catalog.'),
+            };
+          }
+          if ($what !== NULL) {
+            $apps[$pid][$decision] = PlainTextOutput::renderFromHtml($this->t('@app: @what', ['@app' => $app['name'], '@what' => $what]));
+          }
+        }
+      }
+    }
+    $data = [
+      'sets' => $sets,
+      'apps' => $apps,
+      'undecided' => (string) $this->t('Choose a decision for every app to see what sending does.'),
+      // An update's app lines are only the apps that move on their own.
+      'moved' => $updating,
+    ];
+    return [
+      '#type' => 'container',
+      '#attributes' => [
+        'id' => 'arv-send-effect',
+        'class' => ['arv-send-effect'],
+        'data-effects' => json_encode(['apps' => $apps ?: new \stdClass()] + $data),
+      ],
+      'title' => ['#markup' => '<p>' . $this->t('When you send this') . '</p>'],
+      'list' => ['#theme' => 'item_list', '#items' => self::effectLines($data, $decisions)],
+    ];
+  }
+
+  /**
+   * The lines of the list by the send button, for the decisions picked.
+   *
+   * The page's script does the same as the reviewer changes a decision.
+   *
+   * @param array{sets: array<string, string[]>, apps: array<string, array<string, string>>, undecided: string, moved?: bool} $data
+   *   The words, see sendEffect().
+   * @param array<string, string|null> $decisions
+   *   Verdict id => the decision picked, or NULL for none.
+   *
+   * @return string[]
+   *   The lines.
+   */
+  public static function effectLines(array $data, array $decisions): array {
+    if ($decisions === [] || array_diff($decisions, ReviewProgress::DECISIONS) !== []) {
+      return [$data['undecided']];
+    }
+    $distinct = array_values(array_intersect(ReviewProgress::DECISIONS, $decisions));
+    $lines = $data['sets'][implode('+', $distinct)] ?? [];
+    // A first send names each app when they are decided differently. An update
+    // names the apps that move on their own, which is whenever the repo stays
+    // in the catalog; when it comes out, its sentence covers them all.
+    $each = empty($data['moved'])
+      ? count($distinct) > 1
+      : array_intersect(['accept', 'accept_with_suggestions'], $distinct) !== [];
+    if ($each) {
+      foreach ($decisions as $pid => $decision) {
+        if (isset($data['apps'][$pid][$decision])) {
+          $lines[] = $data['apps'][$pid][$decision];
+        }
+      }
+    }
+    return $lines;
   }
 
   /**

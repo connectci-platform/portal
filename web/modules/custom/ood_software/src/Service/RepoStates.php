@@ -98,6 +98,45 @@ final class RepoStates {
   }
 
   /**
+   * The states of a review's repo and the apps the review covers, as they are
+   * now.
+   *
+   * @param \Drupal\node\NodeInterface $review
+   *   The review.
+   * @param \Drupal\node\NodeInterface[] $appNodes
+   *   ReviewDecisionApplier::appNodes(): verdict id => app.
+   * @param array<string, string> $names
+   *   ReviewDecisionApplier::appNames(): verdict id => the app's name.
+   * @param array<string, mixed>|null $states
+   *   What forRepo() returned for the repo, when the caller has it.
+   *
+   * @return array{repo: array{catalog: string, review: string}, apps: array<string, array{name: string, catalog: string, review: string}>, public: bool}|null
+   *   AppverseStates values, the apps by verdict id; public is whether anyone
+   *   can read the review. NULL when the review has no repo. An app that no
+   *   longer exists is left out.
+   */
+  public function forReview(NodeInterface $review, array $appNodes, array $names, ?array $states = NULL): ?array {
+    $repo = $review->hasField('field_arv_repo') ? $review->get('field_arv_repo')->entity : NULL;
+    if (!$repo instanceof NodeInterface) {
+      return NULL;
+    }
+    $states ??= $this->forRepo($repo);
+    $apps = [];
+    foreach ($appNodes as $id => $app) {
+      $own = $states['apps'][(int) $app->id()] ?? NULL;
+      if ($own !== NULL) {
+        $apps[(string) $id] = ['name' => $names[$id] ?? (string) $app->label()] + $own;
+      }
+    }
+    return [
+      'repo' => ['catalog' => $states['catalog'], 'review' => $states['review']],
+      'apps' => $apps,
+      // A published review is public only while its repo is live.
+      'public' => $review->isPublished() && $states['catalog'] === AppverseStates::LIVE,
+    ];
+  }
+
+  /**
    * Whether the repo's review has been decided, with no other one waiting.
    */
   public function isDecided(NodeInterface $repo): bool {

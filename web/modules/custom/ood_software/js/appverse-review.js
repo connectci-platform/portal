@@ -287,6 +287,65 @@
         });
       }
 
+      // The list by the send button says what sending would change, for the
+      // decisions picked now and not only the saved ones (D8-3195). The words
+      // for every set of decisions come with the page. Drawn on every attach,
+      // because a save in place redraws the list from what is saved while the
+      // decision controls keep what the reviewer picked, and listened for on
+      // the document, because that same save can replace the controls.
+      const drawEffect = () => {
+        const effect = document.getElementById('arv-send-effect');
+        const form = effect ? effect.closest('form') : null;
+        const selects = form ? form.querySelectorAll('select[name^="conclusion["]') : [];
+        if (!selects.length) {
+          return;
+        }
+        const data = JSON.parse(effect.dataset.effects || '{}');
+        const order = ['accept', 'accept_with_suggestions', 'request_changes', 'reject'];
+        const chosen = Array.from(selects, (s) => s.value);
+        let lines = [data.undecided];
+        if (chosen.every((v) => order.includes(v))) {
+          const distinct = order.filter((d) => chosen.includes(d));
+          lines = [...((data.sets || {})[distinct.join('+')] || [])];
+          // As ReviewPageForm::effectLines(): a first send names each app
+          // when they differ; an update names the apps that move on their
+          // own, which is whenever the repo stays in the catalog.
+          const each = data.moved
+            ? distinct.includes('accept') || distinct.includes('accept_with_suggestions')
+            : distinct.length > 1;
+          if (each) {
+            selects.forEach((s) => {
+              const pid = (s.name.match(/^conclusion\[(\d+)\]$/) || [])[1];
+              const line = ((data.apps || {})[pid] || {})[s.value];
+              if (line) {
+                lines.push(line);
+              }
+            });
+          }
+        }
+        let list = effect.querySelector('ul');
+        if (!list) {
+          list = document.createElement('ul');
+          effect.append(list);
+        }
+        // Redrawn only when it changes, so a screen reader is not told twice.
+        if (JSON.stringify(Array.from(list.children, (li) => li.textContent)) !== JSON.stringify(lines)) {
+          list.replaceChildren(...lines.map((text) => {
+            const item = document.createElement('li');
+            item.textContent = text;
+            return item;
+          }));
+        }
+      };
+      drawEffect();
+      once('arv-send-effect', 'html').forEach(() => {
+        document.addEventListener('change', (event) => {
+          if (event.target instanceof HTMLSelectElement && event.target.name.startsWith('conclusion[')) {
+            drawEffect();
+          }
+        });
+      });
+
       // The button opens the email once every app has a decision. It says
       // Preview while anything is left to do, and Preview and send once
       // nothing is (D8-3213). The server sets the same from the saved page;
@@ -296,7 +355,8 @@
         const labels = JSON.parse(button.dataset.labels || '{}');
         const { apps = {}, gates = [], texts = {} } = JSON.parse(button.dataset.checklist || '{}');
         let shown = null;
-        const reason = document.getElementById(button.getAttribute('aria-describedby'));
+        // The button is described by this list and by what sending changes.
+        const reason = document.getElementById('arv-send-reason');
         const status = form.querySelector('.arv-send-status');
         const selects = form.querySelectorAll('select[name^="conclusion["]');
         const response = form.querySelector('textarea[name="response"]');

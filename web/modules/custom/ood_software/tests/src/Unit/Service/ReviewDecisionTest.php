@@ -130,11 +130,11 @@ class ReviewDecisionTest extends UnitTestCase {
     $say = fn (array $d, bool $live): string => implode(' ', array_map('strval', ReviewDecision::consequences($d, $live, 'Ada')));
     $accept = $say(['a' => 'accept'], FALSE);
     $this->assertStringContainsString('The repo and its apps go live in the catalog.', $accept, 'Accept publishes.');
-    $this->assertStringContainsString('The review is published too', $accept);
+    $this->assertStringContainsString('The review becomes public, so anyone can read it.', $accept);
 
     $withSuggestions = $say(['a' => 'accept_with_suggestions'], FALSE);
     $this->assertStringContainsString('Nothing goes live yet', $withSuggestions, 'Accept with suggestions publishes nothing.');
-    $this->assertStringContainsString('press Publish on the review', $withSuggestions, 'and says what is left to do.');
+    $this->assertStringContainsString('The review is not public yet. Publish it from the review when you are ready.', $withSuggestions, 'and says what is left to do.');
 
     $this->assertStringContainsString('stays live as it is', $say(['a' => 'request_changes'], TRUE), 'A live repo stays in the catalog.');
     $this->assertStringNotContainsString('stays live', $say(['a' => 'request_changes'], FALSE), 'One that was never live has nothing to keep.');
@@ -144,7 +144,12 @@ class ReviewDecisionTest extends UnitTestCase {
       'The public cannot see the review.',
       'Ada can read the review, make the changes and re-submit the repo for another review.',
     ], array_map('strval', ReviewDecision::consequences(['a' => 'request_changes'], FALSE, 'Ada')));
-    $this->assertStringContainsString('The review is not published', $say(['a' => 'reject'], FALSE));
+    $this->assertStringContainsString('The public cannot see the review.', $say(['a' => 'reject'], FALSE));
+    // A review is public or not; published is a word for the catalog.
+    foreach (['accept', 'accept_with_suggestions', 'request_changes', 'reject'] as $decision) {
+      $this->assertStringNotContainsString('review is published', $say(['a' => $decision], FALSE));
+      $this->assertStringNotContainsString('review is not published', $say(['a' => $decision], FALSE));
+    }
 
     $mixed = $say(['a' => 'accept', 'b' => 'reject'], FALSE);
     $this->assertStringContainsString('goes live with the accepted apps', $mixed);
@@ -154,7 +159,9 @@ class ReviewDecisionTest extends UnitTestCase {
         $this->assertDoesNotMatchRegularExpression('/(Catalog|Review):/', $say(['a' => $decision], $live) . $say(['a' => $decision, 'b' => 'reject'], $live));
       }
     }
-    $this->assertStringContainsString('The declined apps stay out of the catalog.', $mixed);
+    // A declined app that is live stays live, so nothing here says otherwise.
+    $this->assertStringNotContainsString('stay out of the catalog', $say(['a' => 'accept', 'b' => 'reject'], TRUE));
+    $this->assertStringNotContainsString('stay out of the catalog', $mixed);
   }
 
   /**

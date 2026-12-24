@@ -182,7 +182,15 @@ describe('Appverse review: one editor at a time', () => {
       let aFields;
 
       loginAs(USER_A);
-      cy.visit(`/appverse/review/${nid}`);
+      // As in the first case: the page gives up its claim with a beacon when
+      // it is left, and switching user leaves it. Whether the beacon arrives
+      // before B's page loads is a race, so it is turned off and A still
+      // holds the review.
+      cy.visit(`/appverse/review/${nid}`, {
+        onBeforeLoad(win) {
+          win.navigator.sendBeacon = () => true;
+        },
+      });
       captureFields().then((f) => { aFields = f; });
 
       loginAs(USER_B);
