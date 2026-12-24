@@ -1632,6 +1632,68 @@
   font-size: .86rem;
 }
 
+/* In catalog and Review, under the overview (D8-3195). One line that wraps, so
+   it reads the same on a phone. Badge colors are the hub card's. */
+.arv-page .arv-states {
+  margin-bottom: 10px;
+  font-size: .86rem;
+}
+.arv-page .arv-states__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 0 0 4px;
+}
+.arv-page .arv-states__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+.arv-page .arv-states__item dt {
+  font-weight: 600;
+}
+.arv-page .arv-states__item dt::after {
+  content: ":";
+}
+.arv-page .arv-states__item dd {
+  margin: 0;
+}
+.arv-page .arv-states .badge {
+  display: inline-block;
+  padding: .15em .5em;
+  border-radius: 3px;
+  font-size: .9em;
+  font-weight: 600;
+  letter-spacing: .02em;
+}
+.arv-page .arv-states .badge-success { background: #dafbe1; color: #1a7f37; }
+.arv-page .arv-states .badge-warning { background: #fff8c5; color: #9a6700; }
+.arv-page .arv-states .badge-error { background: #ffebe9; color: #cf222e; }
+.arv-page .arv-states .badge-muted { background: #e9e9e9; color: #555; }
+.arv-page .arv-states__public {
+  margin: 0 0 6px;
+}
+.arv-page .arv-states__apps {
+  width: auto;
+  margin: 0 0 6px;
+  border-collapse: collapse;
+}
+.arv-page .arv-states__apps th,
+.arv-page .arv-states__apps td {
+  padding: 2px 16px 2px 0;
+  text-align: left;
+  border: 0;
+  background: none;
+}
+.arv-page .arv-states__apps thead th {
+  font-weight: 600;
+  color: var(--muted, #555);
+}
+.arv-page .arv-states__apps tbody th {
+  font-weight: 400;
+}
+
 /* Superseded banner and history bar (a repo with more than one review). */
 .arv-page .arv-superseded {
   font-size: .86rem;

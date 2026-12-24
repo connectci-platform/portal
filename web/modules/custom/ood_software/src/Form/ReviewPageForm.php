@@ -54,6 +54,7 @@ use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Drupal\ood_software\Service\AppverseReviewService;
+use Drupal\ood_software\Service\AppverseStates;
 use Drupal\ood_software\Service\GateCheck;
 use Drupal\ood_software\Service\SendChecklist;
 use Drupal\user\UserInterface;
@@ -144,6 +145,48 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
    * @var array<string, array{pid: string, gate: string, target: string, name: string, apps: array<int, string>, result: ?string}>
    */
   protected array $gates = [];
+
+  /**
+   * The repo's and apps' two states for the header, as they are now (D8-3195).
+   *
+   * For the reviewer's view only: the detail after the Review value is not
+   * for contributors or the public.
+   *
+   * @param \Drupal\node\NodeInterface $review
+   *   The review.
+   * @param \Drupal\node\NodeInterface $repo
+   *   Its repo.
+   * @param bool $superseded
+   *   Whether the repo has a newer review. The Review value belongs to that
+   *   one, so it is left out here.
+   * @param bool $inFlight
+   *   Whether the automated check is running now.
+   *
+   * @return array{catalog: array<int, array{key: string, label: string, modifier: string}>, review: array<int, array{key: string, label: string, modifier: string}>|null, detail: string, public: bool, apps: array<int, array{name: string, catalog: string, review: string|null}>}
+   *   Badges for the repo, labels for each app; apps is empty when the repo
+   *   has one app or none, whose values are the repo's.
+   */
+  protected function headerStates(NodeInterface $review, NodeInterface $repo, bool $superseded, bool $inFlight): array {
+    $states = $this->repoStates->forRepo($repo);
+    $now = $this->repoStates->forReview($review, $this->applier->appNodes($review), $this->applier->appNames($review), $states);
+    $apps = [];
+    if (count($states['apps']) > 1) {
+      foreach ($now['apps'] ?? [] as $app) {
+        $apps[] = [
+          'name' => $app['name'],
+          'catalog' => AppverseStates::catalogLabel($app['catalog']),
+          'review' => $superseded ? NULL : AppverseStates::reviewLabel($app['review']),
+        ];
+      }
+    }
+    return [
+      'catalog' => RepoStates::badges($states, 'catalog'),
+      'review' => $superseded ? NULL : RepoStates::badges($states, 'review'),
+      'detail' => $superseded ? '' : RepoStates::detailLabel($states, $repo->hasField('field_review_status') ? $repo->get('field_review_status')->value : NULL, $inFlight),
+      'public' => (bool) ($now['public'] ?? FALSE),
+      'apps' => $apps,
+    ];
+  }
 
   /**
    * The view a viewer gets.
@@ -322,12 +365,6 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
         '#steps' => $reviewerView ? $steps['reviewer'] : $steps['contributor'],
         '#variant' => 'steps',
       ];
-      // The header pill, from the same steps the line draws, so the two cannot
-      // disagree. It used to show the review node's own moderation state,
-      // which said "In review" over a line reading "Changes requested ·
-      // round 1": a different thing, and the less useful one now that
-      // waiting_for_contributor is retired (appverse-planning#53).
-      $form['#page']['chip'] = ReviewProgress::chip($canEdit ? $steps['reviewer'] : $steps['contributor']);
       // The old hint here described plumbing ("Your first save starts the
       // Review step"), which is not something the reviewer has to do or can
       // act on. What the page should say is where things end up, and that
@@ -337,6 +374,7 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     // contributor's or visitor's page carries neither, nor any polling.
     $rerun = $this->rerunState($node, $repo instanceof NodeInterface ? $repo : NULL);
     if ($reviewerView && $repo instanceof NodeInterface) {
+      $form['#page']['states'] = $this->headerStates($node, $repo, !empty($page['superseded_by']), $rerun['in_flight']);
       if ($rerun['in_flight']) {
         // Read by the review-status poller (D8-2931).
         $form['#attached']['library'][] = 'ood_software/review_status';

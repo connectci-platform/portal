@@ -1,0 +1,50 @@
+{#
+/**
+ * @file
+ * The two states of a review's repo and its apps, as they are now (D8-3195).
+ *
+ * Available variables:
+ * - states: from ReviewPageForm::headerStates().
+ *   - catalog: badges (label, modifier) for In catalog.
+ *   - review: badges for Review, or null on a superseded review, whose Review
+ *     value belongs to the newer one.
+ *   - detail: what a reviewer also needs to know, such as "reviewer working".
+ *   - public: whether anyone can read this review.
+ *   - apps: name, catalog, review for each app of a repo with several.
+ */
+#}
+<div class="arv-states">
+  <dl class="arv-states__list">
+    <div class="arv-states__item">
+      <dt>{{ 'In catalog'|t }}</dt>
+      <dd>{% for item in states.catalog %}{% if not loop.first %}<span class="visually-hidden">, </span>{% endif %}<span class="badge badge-{{ item.modifier }}">{{ item.label }}</span>{% endfor %}</dd>
+    </div>
+    {% if states.review is not null %}
+      <div class="arv-states__item">
+        <dt>{{ 'Review'|t }}</dt>
+        <dd>{% for item in states.review %}{% if not loop.first %}<span class="visually-hidden">, </span>{% endif %}<span class="badge badge-{{ item.modifier }}">{{ item.label }}</span>{% endfor %}{% if states.detail %}<span class="arv-states__detail">, {{ states.detail }}</span>{% endif %}</dd>
+      </div>
+    {% endif %}
+  </dl>
+  <p class="arv-states__public">{{ 'This review is shown to the public: @v'|t({'@v': states.public ? 'Yes'|t : 'No'|t}) }}</p>
+  {% if states.apps %}
+    <table class="arv-states__apps">
+      <thead>
+        <tr>
+          <th scope="col">{{ 'App'|t }}</th>
+          <th scope="col">{{ 'In catalog'|t }}</th>
+          {% if states.review is not null %}<th scope="col">{{ 'Review'|t }}</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for app in states.apps %}
+          <tr>
+            <th scope="row">{{ app.name }}</th>
+            <td>{{ app.catalog }}</td>
+            {% if states.review is not null %}<td>{{ app.review }}</td>{% endif %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+</div>

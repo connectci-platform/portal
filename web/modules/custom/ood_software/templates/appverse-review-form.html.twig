@@ -402,6 +402,11 @@
       {% endif %}
     </div>
   </div>
+  {# Whether the repo is live and where its review stands, read as they are
+     now, so an old review shows today's state (D8-3195). #}
+  {% if page.states %}
+    {% include '@ood_software/appverse-review-states.html.twig' with {states: page.states} only %}
+  {% endif %}
   {% if form['#progress'] %}
     <div class="arv-progress-block">
       {{ form['#progress'] }}
@@ -662,7 +667,7 @@
         <div class="publish-block">
           {% if page.decision.sent %}
             <div class="publish-note">
-              {{ page.state == 'published' ? 'Published.'|t : 'The contributor can read this; the public cannot.'|t }}
+              {{ page.state == 'published' ? 'Shown to the public.'|t : 'The contributor can read this; the public cannot.'|t }}
             </div>
           {% else %}
             <h2 class="sec">{{ 'Finish Review'|t }}</h2>
