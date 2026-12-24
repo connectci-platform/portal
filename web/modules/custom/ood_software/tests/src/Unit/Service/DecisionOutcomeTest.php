@@ -227,4 +227,17 @@ class DecisionOutcomeTest extends UnitTestCase {
     $this->assertSame([], $moves['apps']);
   }
 
+  /**
+   * @covers ::moves
+   *
+   * Once sent, the repo's Review value comes from its apps. A decision with
+   * no app node counts only when none of them has a value.
+   */
+  public function testDecisionWithNoAppYieldsToTheAppsThatExist(): void {
+    $before = self::before(S::NOT_LIVE, S::IN_REVIEW, ['a' => [S::NOT_LIVE, S::IN_REVIEW]]);
+    $moves = DecisionOutcome::moves($before, ['a' => 'accept', '9' => 'reject']);
+    $this->assertSame([S::NOT_LIVE, S::LIVE], $moves['repo']['catalog']);
+    $this->assertSame([S::IN_REVIEW, S::ACCEPTED], $moves['repo']['review']);
+  }
+
 }

@@ -72,14 +72,18 @@ final class DecisionOutcome {
       ];
     }
     // A verdict can have no app node. Its decision still moves the repo, as
-    // the applier plans from every decision.
-    foreach (array_diff_key($appDecisions, $before['apps']) as $decision) {
-      $reviews[] = AppverseStates::fromDecision($decision) ?? $before['repo']['review'];
-    }
+    // the applier plans from every decision, but the repo's Review value is
+    // read from its apps afterwards (RepoStates::forRepo()), so that decision
+    // speaks for the repo only when no app does.
+    $unlisted = array_filter(array_map(
+      AppverseStates::fromDecision(...),
+      array_diff_key($appDecisions, $before['apps']),
+    ));
+    $repoReview = AppverseStates::overall($reviews) ?? AppverseStates::overall($unlisted) ?? $before['repo']['review'];
     return [
       'repo' => [
         'catalog' => [$repoNow, $repoAfter],
-        'review' => [$before['repo']['review'], AppverseStates::overall($reviews) ?? $before['repo']['review']],
+        'review' => [$before['repo']['review'], $repoReview],
       ],
       'apps' => $apps,
       'public' => [$before['public'], $public && $live($repoAfter)],
