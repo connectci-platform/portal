@@ -10,6 +10,8 @@ use Drupal\Core\Session\AccountInterface;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\node\Entity\Node;
 use Drupal\node\NodeInterface;
+use Drupal\Core\Form\EnforcedResponseException;
+use Drupal\ood_software\Form\ReviewDecisionConfirmForm;
 use Drupal\ood_software\Form\ReviewPageForm;
 use Drupal\paragraphs\Entity\Paragraph;
 use Drupal\Tests\ood_software\Kernel\Traits\AppverseModerationTestTrait;
@@ -221,6 +223,34 @@ abstract class ReviewStatesTestBase extends KernelTestBase {
     $html = (string) $renderer->renderRoot($form);
     $this->container->get('request_stack')->pop();
     return [$form, (string) preg_replace('/\s+/', ' ', html_entity_decode(strip_tags((string) preg_replace('/<(script|style)\b.*?<\/\1>/s', '', $html))))];
+  }
+
+  /**
+   * Builds and renders the page that shows, and can send, the decision email.
+   *
+   * @return array{0: array<string, mixed>, 1: string}|null
+   *   The form, and the page's text with the markup taken out, each cell and
+   *   line apart. NULL when the page turns the reviewer away.
+   */
+  protected function confirm(NodeInterface $review, string $query = ''): ?array {
+    $this->setCurrentUser($this->reviewer);
+    $request = Request::create('/appverse/review/' . $review->id() . '/decision' . $query);
+    $request->setSession(new Session(new MockArraySessionStorage()));
+    $this->container->get('request_stack')->push($request);
+    $renderer = $this->container->get('renderer');
+    try {
+      $context = new RenderContext();
+      $form = $renderer->executeInRenderContext($context, fn () => $this->container->get('form_builder')->getForm(ReviewDecisionConfirmForm::class, Node::load($review->id())));
+      $html = (string) $renderer->renderRoot($form);
+    }
+    catch (EnforcedResponseException) {
+      return NULL;
+    }
+    finally {
+      $this->container->get('request_stack')->pop();
+    }
+    $html = (string) preg_replace('/<(script|style)\b.*?<\/\1>/s', '', $html);
+    return [$form, trim((string) preg_replace('/\s+/', ' ', html_entity_decode(strip_tags((string) preg_replace('/</', ' <', $html)))))];
   }
 
 }

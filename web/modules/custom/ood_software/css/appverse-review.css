@@ -1696,6 +1696,27 @@
   font-weight: 400;
 }
 
+/* Decision confirm page: where each thing is now and where sending leaves it. */
+.arv-page .arv-outcome {
+  width: auto;
+  max-width: 46rem;
+  margin: 0 0 1rem;
+  border-collapse: collapse;
+  font-size: .9rem;
+}
+.arv-page .arv-outcome th,
+.arv-page .arv-outcome td {
+  padding: 3px 20px 3px 0;
+  text-align: left;
+  vertical-align: top;
+  border: 0;
+  background: none;
+}
+.arv-page .arv-outcome thead th {
+  font-weight: 600;
+  color: var(--muted, #555);
+}
+
 /* Superseded banner and history bar (a repo with more than one review). */
 .arv-page .arv-superseded {
   font-size: .86rem;

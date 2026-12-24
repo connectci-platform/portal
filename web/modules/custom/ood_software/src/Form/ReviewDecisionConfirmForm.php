@@ -11,7 +11,9 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\Core\Url;
 use Drupal\node\Entity\Node;
 use Drupal\node\NodeInterface;
+use Drupal\ood_software\Service\DecisionOutcome;
 use Drupal\ood_software\Service\GateCheck;
+use Drupal\ood_software\Service\RepoStates;
 use Drupal\ood_software\Service\ReviewDecision;
 use Drupal\ood_software\Service\ReviewDecisionApplier;
 use Drupal\ood_software\Service\DuplicateCheck;
@@ -68,12 +70,14 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
   public function __construct(
     protected ReviewDecisionApplier $applier,
     protected ReviewClaim $claim,
+    protected RepoStates $repoStates,
   ) {}
 
   public static function create(ContainerInterface $container): self {
     return new self(
       $container->get('ood_software.review_decision_applier'),
       $container->get('ood_software.review_claim'),
+      $container->get('ood_software.repo_states'),
     );
   }
 
@@ -157,10 +161,13 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
         '#weight' => -10,
       ];
     }
-    // What sending moves, one line per thing that moves. An update says where
-    // each ends up from where it is now; a send says what the decision causes.
-    // Listed rather than run together (appverse-planning#53).
-    $moves = $this->updating ? $this->updateMoves($node) : array_map('strval', $this->consequences($node));
+    // What sending causes, one sentence each (appverse-planning#53), and under
+    // them where the repo, its apps and the review are now and where sending
+    // leaves them (appverse-planning#56, D8-3195).
+    $outcome = $this->outcome($node);
+    $moves = $this->updating
+      ? ($outcome !== NULL ? DecisionOutcome::updateSentences($outcome) : [])
+      : $this->consequences($node);
     if ($moves !== []) {
       $form['moves'] = [
         '#theme' => 'item_list',
@@ -170,6 +177,15 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
       if (!$this->updating) {
         $form['moves']['#title'] = $this->t('When you send this');
       }
+    }
+    if ($outcome !== NULL) {
+      $form['outcome'] = [
+        '#type' => 'table',
+        '#header' => ['', $this->t('In catalog'), $this->t('Review')],
+        '#rows' => DecisionOutcome::rows($outcome),
+        '#attributes' => ['class' => ['arv-outcome']],
+        '#weight' => -14,
+      ];
     }
     $form = parent::buildForm($form, $form_state);
     // The review as this page shows it (validateForm()).
@@ -203,35 +219,21 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
   }
 
   /**
-   * Where an update leaves the repo, each app and the review, from where they
-   * are now (appverse-planning#56). The preview below shows the email.
+   * Where things stand and where sending leaves them, or NULL with no repo.
    *
-   * @return array<int, string>
+   * @return array<string, mixed>|null
+   *   DecisionOutcome::moves().
    */
-  protected function updateMoves(NodeInterface $review): array {
-    $state = static fn (NodeInterface $n): string => str_replace('_', ' ', (string) ($n->get('moderation_state')->value ?? ''));
-    $sent = ReviewDecisionApplier::sent($review);
-    $apps = $this->applier->appNodes($review);
+  protected function outcome(NodeInterface $review): ?array {
     $repo = $review->get('field_arv_repo')->entity;
-    $targets = ReviewDecision::updateTargets(
-      $this->applier->appDecisions($review),
-      array_map(static fn (NodeInterface $app): bool => $app->isPublished(), $apps),
-      $sent['was_live'] ?? ($repo instanceof NodeInterface && $repo->isPublished()),
-    );
-    $move = static fn (string $from, ?string $to): string => $to === NULL || str_replace('_', ' ', $to) === $from
-      ? $from . ' (no change)' : $from . ' → ' . str_replace('_', ' ', $to);
-    $rows = [];
-    if ($repo instanceof NodeInterface) {
-      $rows[] = ['Repo', $move($state($repo), $targets['repo'])];
+    $before = $this->repoStates->forReview($review, $this->applier->appNodes($review), $this->applier->appNames($review));
+    if (!$repo instanceof NodeInterface || $before === NULL) {
+      return NULL;
     }
-    $names = $this->applier->appNames($review);
-    foreach ($targets['apps'] as $pid => $target) {
-      if (isset($apps[$pid])) {
-        $rows[] = [$names[$pid] ?? 'App', $move($state($apps[$pid]), $target)];
-      }
-    }
-    $rows[] = ['Review', $targets['review'] === 'published' ? 'Public with its summary.' : 'Not public.'];
-    return array_map(static fn (array $row): string => $row[0] . ': ' . $row[1], $rows);
+    $decisions = array_map('strval', array_intersect_key($this->appDecisions, $before['apps']));
+    // As the applier reads it: live before this round's first decision.
+    $wasLive = (bool) (ReviewDecisionApplier::sent($review)['was_live'] ?? $repo->isPublished());
+    return DecisionOutcome::moves($before, $decisions, $this->updating, $wasLive);
   }
 
   public function getQuestion() {

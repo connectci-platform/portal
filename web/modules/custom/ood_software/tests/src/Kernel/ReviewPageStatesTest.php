@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace Drupal\Tests\ood_software\Kernel;
 
 use Drupal\Core\Session\AnonymousUserSession;
+use Drupal\node\Entity\Node;
+use Drupal\node\NodeInterface;
 use Drupal\ood_software\Service\ReviewDecision;
+use Drupal\paragraphs\Entity\Paragraph;
 
 /**
  * The review page shows the repo's two states and what a button changes.
@@ -267,6 +270,121 @@ class ReviewPageStatesTest extends ReviewStatesTestBase {
     $this->assertStringContainsString('Starts a new review of the latest commit. Review goes back to In review, the catalog does not change, and the contributor is not told.', $text);
     $this->assertStringContainsString('Saving changes the Public Summary and notes only.', $text);
     $this->assertArrayNotHasKey('title', $form['actions']['next_round']['#attributes']);
+  }
+
+  /**
+   * Sets one app's decision, and the duplicate check an Accept needs.
+   */
+  protected function decide(NodeInterface $review, int $app, string $decision): void {
+    $verdict = Paragraph::load($review->get('field_arv_verdicts')->getValue()[$app]['target_id']);
+    $verdict->set('field_rvv_conclusion', $decision)->set('field_rvv_duplicate', 'none')->save();
+    $this->container->get('entity_type.manager')->getStorage('node')->resetCache();
+    drupal_static_reset();
+  }
+
+  /**
+   * The confirm page shows where a first decision leaves the repo.
+   */
+  public function testConfirmShowsBeforeAndAfterOnAFirstSend(): void {
+    [$repo, $apps] = $this->repo('ready_for_review', ['ready_for_review']);
+    $review = $this->review($repo, $apps);
+    $this->decide($review, 0, 'accept');
+    [$form, $text] = $this->confirm($review);
+    $this->assertArrayHasKey('submit', $form['actions']);
+    $this->assertSame(['', 'In catalog', 'Review'], array_map('strval', $form['outcome']['#header']));
+    $this->assertSame([
+      ['Repo', 'Not live → Live', 'In review → Accepted'],
+      ['Shown to the public', 'No → Yes', ''],
+    ], $form['outcome']['#rows']);
+    $this->assertStringContainsString('When you send this', $text);
+    $this->assertStringContainsString('The review becomes public, so anyone can read it.', $text);
+    $this->assertStringContainsString('Repo Not live → Live In review → Accepted', $text);
+    $this->assertStringContainsString('Shown to the public No → Yes', $text);
+  }
+
+  /**
+   * A repo with several apps gets a row for each.
+   */
+  public function testConfirmListsEachAppOfSeveral(): void {
+    [$repo, $apps] = $this->repo('published', ['published', 'ready_for_review']);
+    $review = $this->review($repo, $apps);
+    $this->decide($review, 0, 'accept');
+    $this->decide($review, 1, 'reject');
+    [$form] = $this->confirm($review);
+    // The repo's one Review value is AppverseStates::overall() of its apps'.
+    $this->assertSame([
+      ['Repo', 'Live (no change)', 'In review → Declined'],
+      ['Alpha', 'Live (no change)', 'In review → Accepted'],
+      ['Beta', 'Not live (no change)', 'In review → Declined'],
+      ['Shown to the public', 'No → Yes', ''],
+    ], $form['outcome']['#rows']);
+  }
+
+  /**
+   * An update shows where it moves things from where they are now.
+   *
+   * In the new words: no stored state name reaches the page.
+   */
+  public function testConfirmShowsBeforeAndAfterOnAnUpdate(): void {
+    [$repo, $apps] = $this->repo('ready_for_review', ['ready_for_review']);
+    $review = $this->review($repo, $apps);
+    $this->decide($review, 0, 'accept');
+    $this->assertNull($this->container->get('ood_software.review_decision_applier')->send(Node::load($review->id()), 'Accepted.'));
+    $this->decide($review, 0, 'request_changes');
+
+    [$form, $text] = $this->confirm($review, '?update=1');
+    $this->assertSame([
+      ['Repo', 'Live → Not live', 'Accepted → Changes requested'],
+      ['Shown to the public', 'Yes → No', ''],
+    ], $form['outcome']['#rows']);
+    $this->assertSame([
+      'The repo and its apps come out of the catalog.',
+      'The review stops being public.',
+      'The contributor is emailed that this replaces the earlier decision.',
+    ], array_map('strval', $form['moves']['#items']));
+    foreach (['needs adjustment', 'needs_adjustment', 'ready for review', 'ready_for_review', 'published'] as $raw) {
+      $this->assertStringNotContainsStringIgnoringCase($raw, $text);
+    }
+  }
+
+  /**
+   * The email preview, with something still to do, shows the same table.
+   */
+  public function testPreviewShowsTheSameTable(): void {
+    [$repo, $apps] = $this->repo('ready_for_review', ['ready_for_review']);
+    $review = $this->review($repo, $apps);
+    $this->decide($review, 0, 'accept');
+    // An Accept waits on the duplicate check.
+    Paragraph::load($review->get('field_arv_verdicts')->getValue()[0]['target_id'])->set('field_rvv_duplicate', NULL)->save();
+    $this->container->get('entity_type.manager')->getStorage('node')->resetCache();
+    [$form, $text] = $this->confirm($review, '?preview=1');
+    $this->assertArrayNotHasKey('submit', $form['actions']);
+    $this->assertStringContainsString('Before you can send:', $text);
+    $this->assertSame([
+      ['Repo', 'Not live → Live', 'In review → Accepted'],
+      ['Shown to the public', 'No → Yes', ''],
+    ], $form['outcome']['#rows']);
+  }
+
+  /**
+   * A decision that cannot be sent says where the repo stands in the new words.
+   */
+  public function testBlockedMessagesUseTheNewWords(): void {
+    $applier = $this->container->get('ood_software.review_decision_applier');
+    [$repo, $apps] = $this->repo('needs_adjustment', ['needs_adjustment']);
+    $message = (string) $applier->repoBlocker($this->review($repo, $apps, NULL, ['accept']));
+    $this->assertStringContainsString('is Changes requested, not awaiting review', strip_tags($message));
+    $this->assertStringNotContainsString('needs adjustment', $message);
+
+    [$repo, $apps] = $this->repo('declined', ['declined']);
+    $this->assertStringContainsString('is Declined, not awaiting review', strip_tags((string) $applier->repoBlocker($this->review($repo, $apps, NULL, ['accept']))));
+
+    [$repo, $apps] = $this->repo('draft', ['draft']);
+    $this->assertStringContainsString('is Not submitted, not awaiting review', strip_tags((string) $applier->repoBlocker($this->review($repo, $apps, NULL, ['accept']))));
+
+    [$repo, $apps] = $this->repo('archived', ['archived']);
+    $message = strip_tags((string) $applier->updateBlocker($this->review($repo, $apps, ['accept'])));
+    $this->assertStringContainsString('is Archived, so the decision cannot be updated.', $message);
   }
 
 }
