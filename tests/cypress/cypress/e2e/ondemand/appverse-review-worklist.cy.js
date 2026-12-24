@@ -309,16 +309,22 @@ describe('Appverse review worklist', () => {
       // Accepting the app with its check recorded is allowed to send.
       cy.get(`select[name="conclusion[${pid}]"]`).select('accept');
       cy.get('textarea[name="response"]').type('Thanks, this is accepted as is.');
-      cy.get('input[name="send_decision"]').should('not.be.disabled');
+      cy.get('input[name="preview_decision"]').should('have.value', 'Preview and send');
       cy.get('#arv-send-reason').should('not.be.visible');
+      // The button was labelled Preview when Confirm saved; it still works
+      // under the label it has now.
+      cy.get('input[name="preview_decision"]').click();
+      cy.get('.arv-email__body').should('contain.text', 'Thanks, this is accepted as is.');
+      cy.get('.arv-page input[type="submit"]').invoke('val').should('match', /^Accept, publish and send to /);
     });
   });
 
-  it('lists what is left before sending, and previews the email meanwhile (D8-3193)', () => {
+  it('lists what is left before sending, and previews the email meanwhile (D8-3193, D8-3213)', () => {
     seedReview('Review Worklist Checklist', 'multi').then((seed) => {
       const [first, second] = seed.apps;
       cy.visit(`/appverse/review/${seed.reviewNid}`);
-      cy.get('input[name="preview_email"]').should('be.disabled');
+      cy.get('input[name="preview_email"]').should('not.exist');
+      cy.get('input[name="preview_decision"]').should('be.disabled').and('have.value', 'Preview');
       // The finding holds every app to Request changes until it is lowered.
       const finding = seed.findings['OODT-01'];
       const row = `#finding-${finding}`;
@@ -330,26 +336,35 @@ describe('Appverse review worklist', () => {
       cy.visit(`/appverse/review/${seed.reviewNid}`);
       cy.get(`select[name="conclusion[${first}]"]`).select('request_changes');
       cy.get(`select[name="conclusion[${second}]"]`).select('accept_with_suggestions');
-      cy.get('input[name="send_decision"]').should('be.disabled').invoke('val').should('match', /…$/);
+      cy.get('input[name="preview_decision"]').should('not.be.disabled').and('have.value', 'Preview');
       cy.get('#arv-send-reason').should('be.visible').find('li').should('have.length', 2);
       cy.get('textarea[name="response"]').type('Two things to fix.');
       cy.get('#arv-send-reason li').should('have.length', 1).and('contain.text', 'Record the duplicate check for');
       cy.get('.arv-send-status').should('have.text', '1 thing left before you can send.');
+      // With something left, the button opens a preview that cannot send.
+      cy.get('input[name="preview_decision"]').should('have.value', 'Preview').click();
+      cy.get('.arv-email__body').should('contain.text', 'Two things to fix.');
+      cy.get('.arv-preview-missing').should('contain.text', 'Record the duplicate check for');
+      cy.get('.arv-page input[type="submit"]').should('not.exist');
+      cy.contains('a', 'Back to the review').click();
+      cy.get('#arv-send-reason li').should('have.length', 1).and('contain.text', 'Record the duplicate check for');
       // The item goes to the check.
       cy.get('#arv-send-reason a').click();
       cy.focused().should('have.attr', 'name', `duplicate[${second}][outcome]`);
       cy.get(`input[name="duplicate[${second}][outcome]"][value="distinct"]`).check();
       cy.get('#arv-send-reason li').should('have.length', 1).and('contain.text', 'Write the rationale');
-      cy.get('input[name="send_decision"]').should('be.disabled');
+      cy.get('input[name="preview_decision"]').should('have.value', 'Preview');
       cy.get(`textarea[name="duplicate[${second}][note]"]`).type('Uses containers instead of modules.');
       cy.get('#arv-send-reason').should('not.be.visible');
       cy.get('.arv-send-status').should('have.text', 'Nothing is left. You can send the decision.');
-      cy.get('input[name="send_decision"]').should('not.be.disabled');
+      cy.get('input[name="preview_decision"]').should('have.value', 'Preview and send');
 
-      cy.get('input[name="preview_email"]').click();
-      cy.location('search').should('contain', 'preview=1');
+      // With nothing left, the same button's page can send, and its button
+      // is named for the decisions.
+      cy.get('input[name="preview_decision"]').click();
       cy.get('.arv-email__body').should('contain.text', 'Two things to fix.');
-      cy.get('.arv-page input[type="submit"]').should('not.exist');
+      cy.get('.arv-page input[type="submit"]').invoke('val')
+        .should('match', /^Send decisions \(1 accepted with suggestions, 1 changes requested\) to /);
       cy.contains('a', 'Back to the review').click();
       cy.get(`textarea[name="duplicate[${second}][note]"]`).should('have.value', 'Uses containers instead of modules.');
     });
@@ -368,20 +383,20 @@ describe('Appverse review worklist', () => {
       cy.get(`select[name="conclusion[${pid}]"]`).select('accept');
       cy.get('textarea[name="response"]').type('Thanks, this is accepted.');
       cy.get('#arv-send-reason li').should('have.length', 1).and('contain.text', left);
-      cy.get('input[name="send_decision"]').should('be.disabled');
+      cy.get('input[name="preview_decision"]').should('have.value', 'Preview');
 
       // A result needs its note.
       open();
       cy.get(row).find(`input[name="gate_result[${finding}]"][value="pass"]`).check();
       cy.get(row).find('[name^="save_finding__"]').click();
       cy.get(row).find(`textarea[name="prose[${finding}]"]`).should('have.attr', 'aria-invalid', 'true');
-      cy.get('input[name="send_decision"]').should('be.disabled');
+      cy.get('input[name="preview_decision"]').should('have.value', 'Preview');
 
       cy.get(row).find(`textarea[name="prose[${finding}]"]`).type('Covers install and configuration.');
       cy.get(row).find('[name^="save_finding__"]').click();
       cy.get(row).find('.arv-saved').should('have.text', 'Saved.');
       cy.get('#arv-send-reason').should('not.be.visible');
-      cy.get('input[name="send_decision"]').should('not.be.disabled');
+      cy.get('input[name="preview_decision"]').should('have.value', 'Preview and send');
 
       // It can be changed, and Failed takes Accept away.
       cy.visit(`/appverse/review/${seed.reviewNid}`);
@@ -392,9 +407,9 @@ describe('Appverse review worklist', () => {
       open();
       cy.get(row).find(`input[name="gate_result[${finding}]"][value="fail"]`).check();
       cy.get('#arv-send-reason li').should('have.length', 1).and('contain.text', 'README substantive failed');
-      cy.get('input[name="send_decision"]').should('be.disabled');
+      cy.get('input[name="preview_decision"]').should('have.value', 'Preview');
       cy.get(row).find('.finding-cancel').click();
-      cy.get('input[name="send_decision"]').should('not.be.disabled');
+      cy.get('input[name="preview_decision"]').should('have.value', 'Preview and send');
       open();
       cy.get(row).find(`input[name="gate_result[${finding}]"][value="fail"]`).check();
       cy.get(row).find('[name^="save_finding__"]').click();

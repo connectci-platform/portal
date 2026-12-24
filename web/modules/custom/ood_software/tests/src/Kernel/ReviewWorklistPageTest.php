@@ -962,10 +962,10 @@ class ReviewWorklistPageTest extends KernelTestBase {
   }
 
   /**
-   * Preview email shows the email with the duplicate check still missing, and
-   * sends nothing (D8-3193).
+   * With the duplicate check still missing the one button says Preview, and
+   * its page shows the email and sends nothing (D8-3193, D8-3213).
    */
-  public function testPreviewEmailListsWhatIsMissing(): void {
+  public function testPreviewListsWhatIsMissing(): void {
     $this->container->get('state')->set('system.test_mail_collector', []);
     $review = $this->makeReview(['root' => []]);
     $pid = $this->verdictPids($review)[0];
@@ -973,26 +973,39 @@ class ReviewWorklistPageTest extends KernelTestBase {
     [, $formState] = $this->post($review, $this->keys($review) + [
       'conclusion' => [$pid => 'accept_with_suggestions'],
       'response' => 'Nice work, with two ideas.',
-    ], 'preview_email', 'Preview email', FALSE);
+    ], 'preview_decision', 'Preview', FALSE);
     $this->assertSame([], $formState->getErrors());
     $redirect = $formState->getRedirect();
     $this->assertInstanceOf(Url::class, $redirect);
     $this->assertSame('ood_software.review_decision', $redirect->getRouteName());
-    $this->assertSame(['preview' => 1], $redirect->getOption('query'));
+    $this->assertSame([], $redirect->getOption('query') ?? [], 'The page works out its own mode.');
     $this->assertSame('accept_with_suggestions', Paragraph::load($pid)->get('field_rvv_conclusion')->value, 'Preview saves first.');
+    $this->assertSame('Preview', $this->previewButton($review)['value']);
 
-    $html = $this->decisionPage($review, 'preview=1');
+    $html = (string) $this->decisionPage($review);
     $this->assertStringContainsString('Before you can send:', $html);
     $this->assertStringContainsString('Record the duplicate check for App root before accepting it.', $html);
     $this->assertStringContainsString('Nice work, with two ideas.', $html);
     $this->assertStringNotContainsString('type="submit"', $html, 'Nothing to send with.');
 
-    // Posting the preview's address sends nothing either.
-    $this->pushRequest($review, 'POST', 'preview=1');
+    // Posting the preview's address sends nothing either. Another form
+    // posting to the same address is not an attempt to send.
+    $this->pushRequest($review, 'POST', '', ['form_id' => 'some_other_form']);
+    $this->container->get('messenger')->deleteAll();
+    $form = [];
+    ReviewDecisionConfirmForm::create($this->container)->buildForm($form, new FormState(), Node::load($review->id()));
+    $this->container->get('request_stack')->pop();
+    $this->assertSame([], $this->container->get('messenger')->deleteByType('warning'));
+    $this->pushRequest($review, 'POST', '', ['form_id' => 'ood_software_review_decision_confirm']);
     $form = [];
     $confirm = ReviewDecisionConfirmForm::create($this->container);
     $state = new FormState();
     $form = $confirm->buildForm($form, $state, Node::load($review->id()));
+    // The page has no button to run a submit handler, so it says so as it
+    // is shown again.
+    $this->assertStringContainsString('Nothing was sent', implode(' ', array_map('strval', $this->container->get('messenger')->deleteByType('warning'))));
+    $this->assertArrayNotHasKey('submit', $form['actions'] ?? []);
+    // And the handler sends nothing if it is reached all the same.
     $confirm->submitForm($form, $state);
     $this->container->get('request_stack')->pop();
 
@@ -1002,29 +1015,142 @@ class ReviewWorklistPageTest extends KernelTestBase {
     $this->assertSame('ready_for_review', Node::load($repo->id())->get('moderation_state')->value);
     $this->assertSame([], $this->container->get('state')->get('system.test_mail_collector', []));
 
-    // The page that can send still refuses.
-    $this->assertNull($this->decisionPage($review));
-    $this->assertStringContainsString('Record the duplicate check for App root', implode(' ', array_map('strval', $this->container->get('messenger')->deleteByType('error'))));
-
-    // With everything done, the preview says so and still cannot send.
+    // With everything done the same button and the same page can send, and
+    // the final button names the decision and who it goes to.
     Paragraph::load($pid)->set('field_rvv_duplicate', 'none')->save();
-    $html = $this->decisionPage($review, 'preview=1');
-    $this->assertStringContainsString('This is a preview, and nothing has been sent.', $html);
+    $this->assertSame('Preview and send', $this->previewButton($review)['value']);
+    $html = (string) $this->decisionPage($review);
+    $this->assertStringNotContainsString('Before you can send:', $html);
     $this->assertStringContainsString('When you send this', $html);
-    $this->assertStringNotContainsString('type="submit"', $html);
-    $this->assertStringContainsString('type="submit"', (string) $this->decisionPage($review));
+    $this->assertSame(1, preg_match('/<input[^>]*type="submit"[^>]*>/', $html, $m));
+    $this->assertStringContainsString('value="Accept with suggestions and send to ', $m[0]);
+    // An old preview link is the same page.
+    $this->assertStringContainsString('type="submit"', (string) $this->decisionPage($review, 'preview=1'));
   }
 
   /**
    * There is no email to preview until every app has a decision.
    */
-  public function testPreviewEmailNeedsEveryDecision(): void {
+  public function testPreviewNeedsEveryDecision(): void {
     $review = $this->makeReview(['one' => [], 'two' => []]);
     Paragraph::load($this->verdictPids($review)[0])->set('field_rvv_conclusion', 'accept')->save();
-    $this->assertNull($this->decisionPage($review, 'preview=1'));
+    $this->assertNull($this->decisionPage($review), 'No email to show until every app is decided.');
+    $button = $this->previewButton($review);
+    $this->assertTrue($button['disabled']);
+    $this->assertSame('Preview', $button['value']);
+  }
+
+  /**
+   * The review page has one button that opens the email (D8-3213).
+   */
+  public function testOneButtonOpensTheEmail(): void {
+    $html = $this->renderAs($this->reviewer, $this->makeReview(['root' => []]));
+    $this->assertStringNotContainsString('name="preview_email"', $html);
+    $this->assertStringNotContainsString('name="send_decision"', $html);
+    $this->assertSame(1, substr_count($html, 'name="preview_decision"'));
+  }
+
+  /**
+   * The button still works when a save changed what its label should be.
+   *
+   * An AJAX save leaves the form cached with the label of that moment. The
+   * script then relabels the button as the reviewer writes the email, so the
+   * label posted is not the cached one.
+   */
+  public function testButtonWorksAfterAnAjaxSaveChangedItsLabel(): void {
+    $review = $this->inferredReview($this->software('Relabel Software'));
+    $pid = $this->verdictPids($review)[0];
+    $input = $this->keys($review) + [
+      'conclusion' => [$pid => 'accept_with_suggestions'],
+      'duplicate' => [$pid => ['note' => '']],
+      'response' => '',
+    ];
+    [$form, $formState] = $this->post($review, $input, 'confirm_duplicate__' . $pid, 'Confirm', TRUE);
+    $this->assertSame([], $formState->getErrors());
+    $this->assertSame('Preview', $this->previewButton($review)['value'], 'The email is still to write.');
+
+    $next = $this->nextInput($form, $input);
+    $next['duplicate'][$pid] = ['outcome' => 'none', 'note' => (string) Paragraph::load($pid)->get('field_rvv_duplicate_note')->value];
+    $next['response'] = 'Nice work, with two ideas.';
+    [, $formState] = $this->post($review, $next, 'preview_decision', 'Preview and send', FALSE);
+    $this->assertSame([], array_map('strval', $formState->getErrors()));
+    $redirect = $formState->getRedirect();
+    $this->assertInstanceOf(Url::class, $redirect);
+    $this->assertSame('ood_software.review_decision', $redirect->getRouteName());
+    $this->assertSame('Nice work, with two ideas.', Node::load($review->id())->get('field_arv_contributor_response')->value);
+  }
+
+  /**
+   * A press is this button's whatever label the reviewer's page had.
+   *
+   * The page may have been drawn in another language, or before the label's
+   * wording changed.
+   */
+  public function testButtonWorksUnderALabelTheServerNoLongerUses(): void {
+    $review = $this->makeReview(['root' => []]);
+    $pid = $this->verdictPids($review)[0];
+    [, $formState] = $this->post($review, $this->keys($review) + [
+      'conclusion' => [$pid => 'accept_with_suggestions'],
+      'response' => 'Nice work.',
+    ], 'preview_decision', 'Vorschau', FALSE);
+    $this->assertSame([], array_map('strval', $formState->getErrors()));
+    $this->assertInstanceOf(Url::class, $formState->getRedirect());
+    $this->assertSame('ood_software.review_decision', $formState->getRedirect()->getRouteName());
+    $this->assertSame('Nice work.', Node::load($review->id())->get('field_arv_contributor_response')->value);
+  }
+
+  /**
+   * The send button sends nothing once something has gone missing.
+   *
+   * The page it is on can be a copy Drupal kept from an earlier request, so
+   * what it showed is checked against the review as it is now.
+   */
+  public function testSendChecksWhatIsMissingAgain(): void {
+    $review = $this->makeReview(['root' => []]);
+    $pid = $this->verdictPids($review)[0];
+    Paragraph::load($pid)->set('field_rvv_conclusion', 'accept_with_suggestions')->set('field_rvv_duplicate', 'none')->save();
+    Node::load($review->id())->set('field_arv_contributor_response', 'Nice work.')->save();
+    $this->setCurrentUser($this->reviewer);
+    $this->pushRequest($review, 'POST');
+    $form = [];
+    $confirm = ReviewDecisionConfirmForm::create($this->container);
+    $state = new FormState();
+    $form = $confirm->buildForm($form, $state, Node::load($review->id()));
+    $this->assertArrayHasKey('submit', $form['actions']);
+    // The duplicate check is cleared without the review itself being saved.
+    Paragraph::load($pid)->set('field_rvv_duplicate', NULL)->save();
+    $state->setValue('arv_revision', ReviewPageForm::pageToken(Node::load($review->id())));
+    $this->container->get('messenger')->deleteAll();
+    try {
+      $confirm->validateForm($form, $state);
+      $this->fail('The send went ahead with the duplicate check missing.');
+    }
+    catch (EnforcedResponseException) {
+      $this->assertStringContainsString('Nothing was sent', implode(' ', array_map('strval', $this->container->get('messenger')->deleteByType('warning'))));
+    }
+    $this->container->get('request_stack')->pop();
+  }
+
+  /**
+   * The email page shows a preview with what is left and nothing to send with.
+   */
+  protected function assertPreviewOnly(NodeInterface $review): void {
+    $html = $this->decisionPage($review);
+    $this->assertNotNull($html, 'The page shows the email, it does not turn away.');
+    $this->assertStringContainsString('Before you can send:', $html);
+    $this->assertStringNotContainsString('type="submit"', $html);
+  }
+
+  /**
+   * The review page's one button: its label and whether it is disabled.
+   *
+   * @return array{value: string, disabled: bool}
+   */
+  protected function previewButton(NodeInterface $review): array {
     $html = $this->renderAs($this->reviewer, $review);
-    $this->assertSame(1, preg_match('/<input[^>]*name="preview_email"[^>]*>/', $html, $m));
-    $this->assertStringContainsString('disabled', $m[0]);
+    $this->assertSame(1, preg_match('/<input[^>]*name="preview_decision"[^>]*>/', $html, $m));
+    $this->assertSame(1, preg_match('/ value="([^"]*)"/', $m[0], $value));
+    return ['value' => html_entity_decode($value[1]), 'disabled' => str_contains($m[0], 'disabled')];
   }
 
   /**
@@ -1042,13 +1168,10 @@ class ReviewWorklistPageTest extends KernelTestBase {
     $this->assertStringContainsString('Choose a decision for App two.', $html);
     $this->assertStringContainsString('Write the email to the contributor.', $html);
     $this->assertStringContainsString('Record the duplicate check for App one', $html);
-    $this->assertSame(1, preg_match('/<input[^>]*name="send_decision"[^>]*>/', $html, $m));
-    $this->assertStringContainsString('disabled', $m[0]);
+    $this->assertTrue($this->previewButton($review)['disabled']);
 
     Paragraph::load($two)->set('field_rvv_conclusion', 'accept')->save();
-    $html = $this->renderAs($this->reviewer, $review);
-    $this->assertSame(1, preg_match('/<input[^>]*name="preview_email"[^>]*>/', $html, $m));
-    $this->assertStringNotContainsString('disabled', $m[0], 'Every app is decided, so the email can be shown.');
+    $this->assertSame(['value' => 'Preview', 'disabled' => FALSE], $this->previewButton($review), 'Every app is decided, so the email can be shown.');
   }
 
   /**
@@ -1153,11 +1276,11 @@ class ReviewWorklistPageTest extends KernelTestBase {
     $this->assertSame(2, substr_count($html, 'name="gate_result['), 'Passed and Failed, on one row.');
     $this->assertStringContainsString('href="#finding-' . $finding . '"', $html);
     $this->assertStringContainsString('Check README substantive yourself', $html);
-    $this->assertSame(1, preg_match('/<input[^>]*name="send_decision"[^>]*>/', $html, $m));
-    $this->assertStringContainsString('disabled', $m[0]);
-    // The page that sends refuses, however it is reached.
-    $this->assertNull($this->decisionPage($review));
-    $this->assertStringContainsString('Check README substantive yourself', implode(' ', array_map('strval', $this->container->get('messenger')->deleteByType('error'))));
+    $this->assertSame('Preview', $this->previewButton($review)['value']);
+    // The page shows the email and cannot send, however it is reached.
+    $html = (string) $this->decisionPage($review);
+    $this->assertStringNotContainsString('type="submit"', $html);
+    $this->assertStringContainsString('Check README substantive yourself', $html);
   }
 
   /**
@@ -1167,7 +1290,7 @@ class ReviewWorklistPageTest extends KernelTestBase {
     [$review] = $this->uncheckedReadme('request_changes');
     $review->set('field_arv_contributor_response', 'Please see the notes.')->save();
     $this->assertStringNotContainsString('Check README substantive yourself', $this->renderAs($this->reviewer, $review));
-    $this->assertNotNull($this->decisionPage($review));
+    $this->assertStringContainsString('type="submit"', (string) $this->decisionPage($review));
   }
 
   /**
@@ -1197,7 +1320,7 @@ class ReviewWorklistPageTest extends KernelTestBase {
     $this->assertStringContainsString('Repo: 2 of 2 passed', $html);
     $this->assertStringContainsString('Passed by ' . $this->reviewer->getDisplayName(), $html);
     $this->assertStringContainsString('name="gate_result[' . $finding . ']"', $html, 'It can still be changed.');
-    $this->assertNotNull($this->decisionPage($review));
+    $this->assertStringContainsString('type="submit"', (string) $this->decisionPage($review));
   }
 
   /**
@@ -1214,7 +1337,7 @@ class ReviewWorklistPageTest extends KernelTestBase {
     }
     $this->assertStringContainsString('Failed by', $html);
     $this->assertStringNotContainsString('name="override[' . $finding . ']', $html, 'Their own result is changed, not dismissed.');
-    $this->assertNull($this->decisionPage($review));
+    $this->assertPreviewOnly($review);
 
     // Before the decision the contributor sees the tool's report alone.
     $this->assertStringNotContainsString('Only a title.', $this->renderAs($this->owner, $review));
@@ -1243,11 +1366,11 @@ class ReviewWorklistPageTest extends KernelTestBase {
     $html = $this->renderAs($this->reviewer, $review);
     $this->assertStringContainsString('Check Template syntax for b.sh (App one) yourself', $html);
     $this->assertStringContainsString('Check Template syntax for c.sh (App one) yourself', $html);
-    $this->assertNull($this->decisionPage($review));
+    $this->assertPreviewOnly($review);
     // It holds up its own app alone.
     Paragraph::load($pids[0])->set('field_rvv_conclusion', 'request_changes')->save();
     $review->set('field_arv_contributor_response', 'Please see the notes.')->save();
-    $this->assertNotNull($this->decisionPage($review));
+    $this->assertStringContainsString('type="submit"', (string) $this->decisionPage($review));
   }
 
   /**
@@ -1263,7 +1386,7 @@ class ReviewWorklistPageTest extends KernelTestBase {
     $review = $this->makeReview(['one' => [$metadata]]);
     Paragraph::load($this->verdictPids($review)[0])->set('field_rvv_criteria', json_encode(['metadata' => 'not_checked']))
       ->set('field_rvv_conclusion', 'accept')->set('field_rvv_duplicate', 'none')->save();
-    $this->assertNull($this->decisionPage($review));
+    $this->assertPreviewOnly($review);
   }
 
   /**
@@ -1314,7 +1437,7 @@ class ReviewWorklistPageTest extends KernelTestBase {
     $verdict = Paragraph::load($pids[0]);
     $verdict->get('field_rvv_app_ref')->entity->set('title', 'R&D')->save();
     $verdict->set('field_rvv_findings', [$metadata])->save();
-    $html = $this->decisionPage($review, 'preview=1');
+    $html = (string) $this->decisionPage($review);
     $this->assertStringContainsString('Check Metadata (R&amp;D) yourself', $html);
   }
 
@@ -1487,8 +1610,7 @@ class ReviewWorklistPageTest extends KernelTestBase {
     $this->assertNull(Paragraph::load($pid)->get('field_rvv_duplicate')->value);
     $this->assertSame('accept', Paragraph::load($pid)->get('field_rvv_conclusion')->value);
     $html = $this->renderAs($this->reviewer, $review);
-    $this->assertSame(1, preg_match('/<input[^>]*name="send_decision"[^>]*>/', $html, $m));
-    $this->assertStringContainsString('disabled', $m[0]);
+    $this->assertSame('Preview', $this->previewButton($review)['value']);
     $this->assertStringContainsString('Record the duplicate check for ', $html);
   }
 

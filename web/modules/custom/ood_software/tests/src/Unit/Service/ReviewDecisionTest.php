@@ -96,17 +96,18 @@ class ReviewDecisionTest extends UnitTestCase {
   }
 
   /**
-   * The send button names the decision, and a monorepo's mix in counts.
+   * The confirm page's button names the decision and who it goes to.
    *
-   * @covers ::sendLabel
+   * @covers ::confirmLabel
    */
-  public function testSendLabel(): void {
-    $this->assertSame('Request changes…', (string) ReviewDecision::sendLabel(['a' => 'request_changes']));
-    $this->assertSame('Accept and publish…', (string) ReviewDecision::sendLabel(['a' => 'accept', 'b' => 'accept']));
-    $this->assertSame('Accept with suggestions…', (string) ReviewDecision::sendLabel(['a' => 'accept_with_suggestions']));
-    $this->assertSame('Decline…', (string) ReviewDecision::sendLabel(['a' => 'reject']));
-    $this->assertSame('Send decision…', (string) ReviewDecision::sendLabel(['a' => NULL]));
-    $this->assertSame('Send decisions (1 accepted, 2 changes requested)…', (string) ReviewDecision::sendLabel(['a' => 'request_changes', 'b' => 'accept', 'c' => 'request_changes']));
+  public function testConfirmLabel(): void {
+    $this->assertSame('Accept with suggestions and send to Dana', (string) ReviewDecision::confirmLabel(['a' => 'accept_with_suggestions'], 'Dana'));
+    $this->assertSame('Accept, publish and send to Dana', (string) ReviewDecision::confirmLabel(['a' => 'accept', 'b' => 'accept'], 'Dana'));
+    $this->assertSame('Request changes and send to Dana', (string) ReviewDecision::confirmLabel(['a' => 'request_changes'], 'Dana'));
+    $this->assertSame('Decline and send to Dana', (string) ReviewDecision::confirmLabel(['a' => 'reject'], 'Dana'));
+    $this->assertSame('Decline and send to the contributor', (string) ReviewDecision::confirmLabel(['a' => 'reject'], ''));
+    $this->assertSame('Send to Dana', (string) ReviewDecision::confirmLabel(['a' => NULL], 'Dana'));
+    $this->assertSame('Send decisions (1 accepted, 2 changes requested) to Dana', (string) ReviewDecision::confirmLabel(['a' => 'request_changes', 'b' => 'accept', 'c' => 'request_changes'], 'Dana'));
   }
 
   /**

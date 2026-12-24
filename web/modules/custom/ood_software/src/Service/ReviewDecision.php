@@ -158,39 +158,42 @@ final class ReviewDecision {
   const APP_MOVES = ['accept' => 'publish', 'request_changes' => 'needs_adjustment', 'reject' => 'declined'];
 
   /**
-   * The review page's send button: it names the decision it will send.
+   * The confirm page's button: the decision it sends and who it goes to.
    *
    * @param array<string|null> $appDecisions
-   *   Each app's decision, or NULL when not decided.
+   *   Each app's decision.
+   * @param string $name
+   *   The contributor's name, '' when there is none to show.
    */
-  public static function sendLabel(array $appDecisions): TranslatableMarkup {
+  public static function confirmLabel(array $appDecisions, string $name): TranslatableMarkup {
+    $args = ['@name' => $name !== '' ? $name : (string) new TranslatableMarkup('the contributor')];
     $decided = array_values(array_filter($appDecisions, static fn ($d) => in_array($d, ReviewProgress::DECISIONS, TRUE)));
     $distinct = array_values(array_unique($decided));
     if (count($distinct) === 1) {
       return match ($distinct[0]) {
-        'accept' => new TranslatableMarkup('Accept and publish…'),
-        'accept_with_suggestions' => new TranslatableMarkup('Accept with suggestions…'),
-        'request_changes' => new TranslatableMarkup('Request changes…'),
-        default => new TranslatableMarkup('Decline…'),
+        'accept' => new TranslatableMarkup('Accept, publish and send to @name', $args),
+        'accept_with_suggestions' => new TranslatableMarkup('Accept with suggestions and send to @name', $args),
+        'request_changes' => new TranslatableMarkup('Request changes and send to @name', $args),
+        default => new TranslatableMarkup('Decline and send to @name', $args),
       };
     }
     if ($distinct === []) {
-      return new TranslatableMarkup('Send decision…');
+      return new TranslatableMarkup('Send to @name', $args);
     }
     $counts = array_count_values($decided);
     $parts = [];
     foreach (ReviewProgress::DECISIONS as $decision) {
       if (isset($counts[$decision])) {
-        $args = ['@count' => $counts[$decision]];
+        $count = ['@count' => $counts[$decision]];
         $parts[] = (string) match ($decision) {
-          'accept' => new TranslatableMarkup('@count accepted', $args),
-          'accept_with_suggestions' => new TranslatableMarkup('@count accepted with suggestions', $args),
-          'request_changes' => new TranslatableMarkup('@count changes requested', $args),
-          default => new TranslatableMarkup('@count declined', $args),
+          'accept' => new TranslatableMarkup('@count accepted', $count),
+          'accept_with_suggestions' => new TranslatableMarkup('@count accepted with suggestions', $count),
+          'request_changes' => new TranslatableMarkup('@count changes requested', $count),
+          default => new TranslatableMarkup('@count declined', $count),
         };
       }
     }
-    return new TranslatableMarkup('Send decisions (@summary)…', ['@summary' => implode(', ', $parts)]);
+    return new TranslatableMarkup('Send decisions (@summary) to @name', ['@summary' => implode(', ', $parts)] + $args);
   }
 
   /**

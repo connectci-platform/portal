@@ -287,15 +287,14 @@
         });
       }
 
-      // The send button names the decision it will send and waits until every
-      // app has one and, unless all are Accept, a response is written
-      // (appverse-planning#52). The server sets the same from the saved page;
-      // this keeps it current as the reviewer chooses.
+      // The button opens the email once every app has a decision. It says
+      // Preview while anything is left to do, and Preview and send once
+      // nothing is (D8-3213). The server sets the same from the saved page;
+      // this keeps it current as the reviewer works.
       once('arv-send', '.arv-page .arv-send', context).forEach((button) => {
         const form = button.form;
         const labels = JSON.parse(button.dataset.labels || '{}');
         const { apps = {}, gates = [], texts = {} } = JSON.parse(button.dataset.checklist || '{}');
-        const preview = form.querySelector('.arv-preview');
         let shown = null;
         const reason = document.getElementById(button.getAttribute('aria-describedby'));
         const status = form.querySelector('.arv-send-status');
@@ -315,18 +314,6 @@
           const chosen = Array.from(selects, (s) => s.value);
           const decided = chosen.filter((v) => order.includes(v));
           const distinct = [...new Set(decided)];
-          if (distinct.length === 0) {
-            setLabel(labels.none);
-          }
-          else if (distinct.length === 1) {
-            setLabel(labels.single[distinct[0]]);
-          }
-          else {
-            const parts = order
-              .filter((d) => distinct.includes(d))
-              .map((d) => labels.count[d].replace('@count', decided.filter((v) => v === d).length));
-            setLabel(labels.mixed.replace('@summary', parts.join(', ')));
-          }
           // What is left, in SendChecklist::missing()'s order and words.
           const items = [];
           const add = (target, key, app) => items.push({ target, text: texts[key].replace('@app', app) });
@@ -373,10 +360,8 @@
             }
           });
           const undecided = selects.length === 0 || decided.length < chosen.length;
-          button.disabled = items.length > 0 || undecided;
-          if (preview) {
-            preview.disabled = undecided;
-          }
+          button.disabled = undecided;
+          setLabel(items.length > 0 || undecided ? labels.preview : labels.send);
           // Redrawn only when it changes, so a link keeps its focus.
           const key = JSON.stringify(items);
           if (reason && selects.length && key !== shown) {
