@@ -9,6 +9,7 @@ use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Render\Markup;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\Core\Url;
+use Drupal\node\Entity\Node;
 use Drupal\node\NodeInterface;
 use Drupal\ood_software\Service\GateCheck;
 use Drupal\ood_software\Service\ReviewDecision;
@@ -19,6 +20,7 @@ use Drupal\ood_software\Service\ReviewFloors;
 use Drupal\ood_software\Service\ReviewProgress;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\HttpFoundation\RedirectResponse;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
  * Confirms sending a review's decision by previewing the email it sends.
@@ -44,8 +46,8 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
   protected bool $updating = FALSE;
 
   /**
-   * Whether this only shows the email (?preview=1, D8-3193): what is still
-   * missing is listed instead of refused, and there is nothing to send with.
+   * Whether this only shows the email, because something is still missing
+   * (D8-3193, D8-3213): it is listed, and there is nothing to send with.
    */
   protected bool $previewing = FALSE;
 
@@ -88,11 +90,10 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
    */
   public function buildForm(array $form, FormStateInterface $form_state, ?NodeInterface $node = NULL): array {
     if ($node === NULL || $node->bundle() !== 'appverse_review') {
-      throw new \Symfony\Component\HttpKernel\Exception\NotFoundHttpException();
+      throw new NotFoundHttpException();
     }
     $this->review = $node;
     $this->updating = (bool) $this->getRequest()->query->get('update');
-    $this->previewing = !$this->updating && $this->getRequest()->query->get('preview');
     // Already sent, withdrawn, published, superseded by a newer review, or a
     // repo no longer awaiting review: the page hides Send decision for these,
     // and this route can be opened by URL (appverse-planning#50). An update
@@ -105,24 +106,14 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
     // Keyed by verdict, since two apps can share a name (#48).
     $appDecisions = $this->applier->appDecisions($node);
     $names = $this->applier->appNames($node);
-    $response = (string) ($node->get('field_arv_contributor_response')->value ?? '');
-    // The page offers no choice below an app's floor; this catches one saved
-    // before the floor existed or before a finding changed (#30).
     $duplicates = $this->applier->appDuplicateChecks($node);
-    $problems = array_merge(
-      ReviewDecision::problems($appDecisions, $response, $names),
-      ReviewFloors::problems($appDecisions, ReviewFloors::forReview($node), $names),
-      // A required check the tool could not run is the reviewer's to make
-      // before accepting (D8-2998).
-      array_map(static fn (array $gate): TranslatableMarkup => GateCheck::text($gate['name']),
-        GateCheck::blocking($appDecisions, ReviewFloors::pendingGates(ReviewFloors::gates($node)))),
-      // Any Accept is conditional on the duplicate check (A4).
-      DuplicateCheck::problems($appDecisions, $duplicates, $names),
-    );
-    // An email can be shown once every app has a decision; the rest of what is
-    // missing is listed above it.
+    $problems = $this->problems($node);
+    // An email can be shown once every app has a decision. While anything
+    // else is missing this is a preview: the email, what is left, and no way
+    // to send (D8-3213). An update is sent or not; it has no preview.
     $undecided = $appDecisions === [] || array_diff($appDecisions, ReviewProgress::DECISIONS) !== [];
-    if ($problems !== [] && (!$this->previewing || $undecided)) {
+    $this->previewing = !$this->updating && $problems !== [] && !$undecided;
+    if ($problems !== [] && !$this->previewing) {
       foreach ($problems as $problem) {
         $this->messenger()->addError($problem);
       }
@@ -188,15 +179,19 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
     ];
     if ($this->previewing) {
       unset($form['actions']['submit']);
-      $form['missing'] = $problems === []
-        ? ['#markup' => '<p>' . $this->t('This is a preview, and nothing has been sent. The decision is ready: go back to the review to send it.') . '</p>']
-        : [
-          '#theme' => 'item_list',
-          '#title' => $this->t('Before you can send:'),
-          '#items' => $problems,
-          '#attributes' => ['class' => ['arv-preview-missing']],
-        ];
-      $form['missing']['#weight'] = -30;
+      // Posted all the same: the page with the button was open when something
+      // went missing. With no button no submit handler runs, so it is said
+      // here.
+      if ($this->getRequest()->isMethod('POST') && $this->getRequest()->request->get('form_id') === $this->getFormId()) {
+        $this->messenger()->addWarning($this->t('Nothing was sent: there is still something to do before you can send.'));
+      }
+      $form['missing'] = [
+        '#theme' => 'item_list',
+        '#title' => $this->t('Before you can send:'),
+        '#items' => $problems,
+        '#attributes' => ['class' => ['arv-preview-missing']],
+        '#weight' => -30,
+      ];
     }
     // An update's description introduces the list of moves, so it leads.
     $form['description']['#weight'] = -20;
@@ -275,7 +270,7 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
     if ($this->updating) {
       return $name !== '' ? $this->t('Send the update to @name', ['@name' => $name]) : $this->t('Send the update to the contributor');
     }
-    return $name !== '' ? $this->t('Send to @name', ['@name' => $name]) : $this->t('Send to the contributor');
+    return ReviewDecision::confirmLabel($this->appDecisions, $name);
   }
 
   public function getCancelText() {
@@ -295,12 +290,49 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
    * @param array<string, mixed> $form
    */
   public function validateForm(array &$form, FormStateInterface $form_state): void {
-    if ($this->previewing || $form_state->getValue('arv_revision') === ReviewPageForm::pageToken($this->review)) {
+    if ($this->previewing) {
       return;
     }
-    $this->messenger()->addWarning($this->t('Nothing was sent: the review changed after you opened this page. Check the email below, then send it.'));
+    // The review as it is now, not as this page has it: Drupal can hand a
+    // post the copy of the page it kept from an earlier request.
+    $now = Node::load($this->review->id());
+    if (!$now instanceof NodeInterface) {
+      throw new NotFoundHttpException();
+    }
+    $changed = $form_state->getValue('arv_revision') !== ReviewPageForm::pageToken($now);
+    // A decision or a check is kept beside the review, so it can go missing
+    // without the review itself changing.
+    if (!$changed && $this->problems($now) === []) {
+      return;
+    }
+    $this->messenger()->addWarning($changed
+      ? $this->t('Nothing was sent: the review changed after you opened this page. Check the email below, then send it.')
+      : $this->t('Nothing was sent: there is still something to do before you can send.'));
     $url = Url::fromRoute('ood_software.review_decision', ['node' => $this->review->id()], $this->updating ? ['query' => ['update' => 1]] : []);
     throw new EnforcedResponseException(new RedirectResponse($url->toString()));
+  }
+
+  /**
+   * What stops the decisions on a review being sent, as the reviewer reads it.
+   *
+   * @return list<\Drupal\Core\StringTranslation\TranslatableMarkup|string>
+   */
+  private function problems(NodeInterface $node): array {
+    $appDecisions = $this->applier->appDecisions($node);
+    $names = $this->applier->appNames($node);
+    $response = (string) ($node->get('field_arv_contributor_response')->value ?? '');
+    return array_merge(
+      ReviewDecision::problems($appDecisions, $response, $names),
+      // The page offers no choice below an app's floor; this catches one
+      // saved before the floor existed or before a finding changed (#30).
+      ReviewFloors::problems($appDecisions, ReviewFloors::forReview($node), $names),
+      // A required check the tool could not run is the reviewer's to make
+      // before accepting (D8-2998).
+      array_map(static fn (array $gate): TranslatableMarkup => GateCheck::text($gate['name']),
+        GateCheck::blocking($appDecisions, ReviewFloors::pendingGates(ReviewFloors::gates($node)))),
+      // Any Accept is conditional on the duplicate check (A4).
+      DuplicateCheck::problems($appDecisions, $this->applier->appDuplicateChecks($node), $names),
+    );
   }
 
   /**
@@ -311,7 +343,8 @@ final class ReviewDecisionConfirmForm extends ConfirmFormBase {
   public function submitForm(array &$form, FormStateInterface $form_state): void {
     $response = (string) ($this->review->get('field_arv_contributor_response')->value ?? '');
     $form_state->setRedirectUrl($this->getCancelUrl());
-    // A preview has no button, but a form can be posted without one.
+    // A preview has no button, so this is not reached from a browser; it
+    // sends nothing if it is reached another way.
     if ($this->previewing) {
       return;
     }

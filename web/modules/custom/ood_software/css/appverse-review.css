@@ -1837,11 +1837,7 @@
   opacity: .5;
   cursor: not-allowed;
 }
-/* The send button's label grows with the decision ("Send decisions (2
-   accepted, 1 changes requested)"), so in a 320px sidebar it ran off the
-   right edge. Full width on its own line below Save draft, wrapping if it
-   still needs to (appverse-planning#53). */
-.arv-page .sidebar .arv-preview,
+/* Full width on its own line below Save draft (appverse-planning#53). */
 .arv-page .sidebar .arv-send {
   display: block;
   width: 100%;

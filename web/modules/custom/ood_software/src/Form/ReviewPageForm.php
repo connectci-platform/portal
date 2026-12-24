@@ -1045,16 +1045,37 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
   }
 
   /**
-   * Preview email and the send button, with what is left to do before sending.
+   * The label of the button that opens the email.
    *
-   * Both save the page first. The preview opens once every app is decided;
-   * the send button waits for everything on the list (D8-3193). The script
-   * keeps the two and the list current as the reviewer works.
+   * Drupal knows which submit was pressed by its posted label, and the script
+   * changes this button's label as the list of what is left changes. A form
+   * cached by an AJAX save keeps the label of that moment, so a fixed #value
+   * would not match what is posted and the press would be taken for another
+   * button's. Whatever label is posted under its name is this button: the
+   * page may also have been drawn in another language.
    *
-   * The send button names the decision, and Drupal knows which submit was
-   * pressed by its posted label, so on submit the label is the one posted.
-   * Disabled is a plain attribute, not #disabled, which would make Drupal
-   * ignore the press once the script had enabled the button.
+   * @param array<string, mixed> $element
+   *   The button.
+   * @param mixed $input
+   *   Unused: a button's label is posted under its name, not its parents.
+   */
+  public static function sendButtonValue(array &$element, mixed $input, FormStateInterface $form_state): string {
+    $posted = $form_state->getUserInput()[$element['#name']] ?? NULL;
+    return is_string($posted) && $posted !== '' ? $posted : $element['#arv_label'];
+  }
+
+  /**
+   * The button that opens the email, with what is left to do before sending.
+   *
+   * It saves the page and opens the email once every app is decided. It says
+   * Preview while anything on the list is left, and Preview and send once
+   * nothing is: the page it opens can send only then (D8-3193, D8-3213). The
+   * script keeps the button and the list current as the reviewer works.
+   *
+   * Drupal knows which submit was pressed by its posted label, so on submit
+   * the label is the one posted. Disabled is a plain attribute, not
+   * #disabled, which would make Drupal ignore the press once the script had
+   * enabled the button.
    *
    * @param array<string, mixed> $form
    *   The form so far, with its decision controls.
@@ -1088,24 +1109,15 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     $undecided = $apps === [] || array_diff($decisions, ReviewProgress::DECISIONS) !== [];
     $gates = ReviewFloors::pendingGates(array_values($this->gates));
     $missing = SendChecklist::missing($apps, (string) $page['response'], $gates);
-    $single = [];
-    foreach (ReviewProgress::DECISIONS as $d) {
-      $single[$d] = (string) ReviewDecision::sendLabel(['x' => $d]);
-    }
+    $labels = [
+      'preview' => (string) $this->t('Preview'),
+      'send' => (string) $this->t('Preview and send'),
+    ];
     $attributes = [
       'class' => ['btn', 'primary', 'arv-send'],
-      // What the script needs to relabel the button as the reviewer chooses.
-      'data-labels' => json_encode([
-        'none' => (string) ReviewDecision::sendLabel([]),
-        'single' => $single,
-        'mixed' => (string) $this->t('Send decisions (@summary)…'),
-        'count' => [
-          'accept' => (string) $this->t('@count accepted'),
-          'accept_with_suggestions' => (string) $this->t('@count accepted with suggestions'),
-          'request_changes' => (string) $this->t('@count changes requested'),
-          'reject' => (string) $this->t('@count declined'),
-        ],
-      ]),
+      'title' => $this->t('Saves your work and shows the email. Nothing is sent until you confirm.'),
+      // What the script needs to relabel the button as the list empties.
+      'data-labels' => json_encode($labels),
       'data-checklist' => json_encode([
         'apps' => array_map(static fn (array $app): array => array_intersect_key($app, ['name' => 1, 'backed' => 1, 'kept' => 1]), $apps) ?: new \stdClass(),
         // All of them: a recorded result can still be changed on the page.
@@ -1114,25 +1126,17 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
       ]),
       'aria-describedby' => 'arv-send-reason',
     ];
-    if ($missing !== []) {
+    if ($undecided) {
       $attributes['disabled'] = 'disabled';
     }
     return [
-      'preview' => [
-        '#type' => 'submit',
-        '#name' => 'preview_email',
-        '#value' => $this->t('Preview email'),
-        '#attributes' => [
-          'class' => ['btn', 'ghost', 'arv-preview'],
-          'title' => $this->t('Saves your work and shows the email. Nothing is sent.'),
-        ] + ($undecided ? ['disabled' => 'disabled'] : []),
-      ],
       'button' => [
         '#type' => 'submit',
-        '#name' => 'send_decision',
-        '#value' => is_string($posted = $form_state->getUserInput()['send_decision'] ?? NULL) && $posted !== ''
-          ? $posted
-          : ReviewDecision::sendLabel($decisions),
+        '#name' => 'preview_decision',
+        // No #value: the label is worked out on every request, the cached
+        // form's included. See sendButtonValue().
+        '#value_callback' => [static::class, 'sendButtonValue'],
+        '#arv_label' => $labels[$missing === [] ? 'send' : 'preview'],
         '#attributes' => $attributes,
       ],
       'reason' => [
@@ -1148,8 +1152,8 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
           ], $missing),
         ],
       ],
-      // Says how much is left as that changes: the button that the list
-      // describes is disabled, so it never takes focus to read it out.
+      // Says how much is left as that changes, without the reviewer having
+      // to go to the button to hear it.
       'status' => [
         '#type' => 'html_tag',
         '#tag' => 'p',
@@ -1253,14 +1257,11 @@ final class ReviewPageForm extends FormBase implements TrustedCallbackInterface 
     // review's own revision: a new one would copy every paragraph (D8-3136).
     $log = $form_state->get('arv_stamp') ?? 'Review page: saved by ' . $this->currentUser->getDisplayName();
     $this->reviewSaver->save($node, $log . ($changes !== [] ? '; ' . implode('; ', $changes) : ''));
-    // Both save, then show the email. Only the send button's page can send it.
-    $pressed = $form_state->getTriggeringElement()['#name'] ?? '';
-    if ($pressed === 'send_decision' || $pressed === 'preview_email') {
-      $preview = $pressed === 'preview_email';
-      $this->messenger()->addStatus($preview
-        ? $this->t('Your edits are saved.')
-        : $this->t('Your edits are saved. Nothing is sent until you confirm.'));
-      $form_state->setRedirect('ood_software.review_decision', ['node' => $node->id()], $preview ? ['query' => ['preview' => 1]] : []);
+    // Saved, then the email. Its page can send once nothing is missing, which
+    // it works out for itself.
+    if (($form_state->getTriggeringElement()['#name'] ?? '') === 'preview_decision') {
+      $this->messenger()->addStatus($this->t('Your edits are saved. Nothing has been sent.'));
+      $form_state->setRedirect('ood_software.review_decision', ['node' => $node->id()]);
       return;
     }
     // Back to what the reviewer was working on: what a handler put in
