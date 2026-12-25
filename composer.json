@@ -17,10 +17,6 @@
             "type": "composer",
             "url": "https://packages.drupal.org/8"
         },
-        "asset-packagist": {
-            "type": "composer",
-            "url": "https://asset-packagist.org"
-        },
         "access": {
             "type": "git",
             "url": "https://github.com/connectci-platform/access.git"
@@ -74,7 +70,7 @@
         "drupal/advban": "^1.9",
         "drupal/auditfiles": "^4.1@beta",
         "drupal/autoban": "^1.10",
-        "drupal/better_exposed_filters": "^7.2",
+        "drupal/better_exposed_filters": "^8.0",
         "drupal/block_exclude_pages": "^2.0",
         "drupal/captcha": "^2.0.0",
         "drupal/coffee": "^2.0",
@@ -155,7 +151,6 @@
         "drupal/restui": "^1.20",
         "drupal/search_api": "^1.31",
         "drupal/search_exclude": "^3.0@beta",
-        "drupal/select2": "^2.0.0",
         "drupal/shortcode": "^3.0.0",
         "drupal/simple_sitemap": "^4.2",
         "drupal/social_api": "^4.0",
@@ -189,9 +184,7 @@
         "drupal/yaml_editor": "^1.0",
         "drush/drush": "^13.6.2",
         "mglaman/composer-drupal-lenient": "^2.0",
-        "npm-asset/select2": "^4.0",
         "oit/facets_honeypot": "^1.0",
-        "oomphinc/composer-installers-extender": "^2.0",
         "pantheon-systems/drupal-integrations": "^11",
         "pantheon-systems/quicksilver-pushback": "^2",
         "politsin/jquery-ui-touch-punch": "^1.0",
@@ -223,7 +216,6 @@
             "drupal/core-composer-scaffold": true,
             "drupal/core-project-message": true,
             "mglaman/composer-drupal-lenient": true,
-            "oomphinc/composer-installers-extender": true,
             "php-http/discovery": true,
             "phpstan/extension-installer": true,
             "symfony/runtime": true,
@@ -279,9 +271,7 @@
                 "type:drupal-core"
             ],
             "web/libraries/{$name}": [
-                "type:drupal-library",
-                "type:bower-asset",
-                "type:npm-asset"
+                "type:drupal-library"
             ],
             "web/modules/contrib/{$name}": [
                 "type:drupal-module"
@@ -305,10 +295,6 @@
                 "type:quicksilver-script"
             ]
         },
-        "installer-types": [
-            "bower-asset",
-            "npm-asset"
-        ],
         "drupal-lenient": {
             "allowed-list": ["drupal/email_change_verification"]
         }

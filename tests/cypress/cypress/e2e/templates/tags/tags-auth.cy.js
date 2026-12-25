@@ -20,16 +20,15 @@ describe("Test tags as an authenticated user.", () => {
   it("Authenticated user searches for tags (case insensitive)", () => {
     cy.loginUser("authenticated@amptesting.com", "6%l7iF}6(4tI");
     cy.visit('/tags');
+    // Wait for each auto-submit page reload (see tags-unauth.cy.js).
     cy.get('input[name="name"]').type('login', { delay: 0 });
-    cy.wait(1000);
-    cy.contains('login');
+    cy.url().should('include', 'name=login');
+    cy.get('input[name="name"]').should('have.value', 'login');
+    cy.get('.tags-select > a').contains('login');
     cy.get('input[name="name"]').clear().type('LOGIN', { delay: 0 });
-    cy.wait(1000);
-    cy.contains('login');
-    cy.get('input[name="name"]').clear().type('LOGIN', { delay: 0 });
-    cy.wait(1000);
-    cy.contains('login');
-    cy.contains('login').click();
+    cy.url().should('include', 'name=LOGIN');
+    cy.get('input[name="name"]').should('have.value', 'LOGIN');
+    cy.get('.tags-select > a').contains('login').click();
     cy.url().should('include', '/tags/login');
     cy.contains('Blog Entries');
   });
